@@ -22,6 +22,7 @@ const US_PRECAUCION_CM = 50;
 const US_MAX_CM = 80;
 const VEL_MAX_MS = 0.46;
 const CUENTAS_POR_METRO = cuentasVuelta() / (Math.PI * R.ruedaD);
+const COL_SEG = {S1: '#38bdf8', S2: '#f59e0b', S3: '#a78bfa'};
 
 const aviso = crearAviso();
 aviso.cargando();
@@ -53,11 +54,126 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
   });
   const anim = {ang: {izq: 0, der: 0}, arm: {izq: 0, der: 0}, flow: {}, act: {}, hall: {izq: [false, false], der: [false, false]}};
   const enc = {izq: 0, der: 0};
-  const us = {frenteCm: 400, atrasCm: 160, inyectado: false};
+  const us = {frenteCm: 400, atrasCm: 400, inyFrente: false, inyAtras: false, salud: 'vivo'};
   const ui = {vista: 'seguir', t: 0, teclas: new Set(), botones: new Set(), aviso: '', conexion: 'local', configurado: false, dpadDeseado: false};
 
-  const zonaUltrasonido = (cm) => (cm < US_PARADA_CM ? 'parada' : cm <= US_PRECAUCION_CM ? 'precaucion' : 'libre');
+  const zonaUltrasonido = (cm) => (us.salud === 'fallo' ? 'fallo' : cm < US_PARADA_CM ? 'parada' : cm <= US_PRECAUCION_CM ? 'precaucion' : 'libre');
   const urlApp = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('app') === 'true';
+
+  // ---------------------------------------------------------------- registro del Perfil del Recorrido (estilo P05)
+  const muestras = [];
+  let ultimaMuestraT = -1;
+  let ultimaMuestraS = -1;
+  const segmentoEn = (sM, L) => (sM < L / 3 ? 'S1' : sM < (2 * L) / 3 ? 'S2' : 'S3');
+  const estabilidadTcrt = (b) => {
+    if (!(b[0] || b[1] || b[2] || b[3])) return 0; // sin línea
+    return (b[1] || b[2]) && !b[0] && !b[3] ? 2 : 1; // 2 = centrada · 1 = corrigiendo
+  };
+  const fmtDistUs = (cm, iny) => (us.salud === 'fallo' ? '---' : !iny || cm >= 400 ? '> 4 m' : `${Math.round(cm)} cm`);
+
+  const pintarPerfilSvg = () => {
+    const svg = $('#perfil-svg');
+    if (!svg) return;
+    const L = sim.P.largoNominal || sim.P.largo || 8.05;
+    const X0 = 30, X1 = 314, W = X1 - X0, TA = 12, TB = 40, PA = 54, PB = 112, CM = 200;
+    const X = (sM) => X0 + Math.max(0, Math.min(1, sM / L)) * W;
+    const Y = (cm) => PB - (Math.min(cm, CM) / CM) * (PB - PA);
+    const alto = [0.3, 0.62, 1];
+    const segs = [
+      {id: 'S1', desdeM: 0, hastaM: L / 3},
+      {id: 'S2', desdeM: L / 3, hastaM: (2 * L) / 3},
+      {id: 'S3', desdeM: (2 * L) / 3, hastaM: L},
+    ];
+    const out = [];
+    out.push(`<rect x="${X0}" y="${TA}" width="${W}" height="${TB - TA}" fill="#18263d" rx="3"/>`);
+    out.push(`<rect x="${X0}" y="${PA}" width="${W}" height="${PB - PA}" fill="#18263d" rx="3"/>`);
+    for (const sgItem of segs) {
+      const col = COL_SEG[sgItem.id];
+      out.push(`<rect x="${X(sgItem.desdeM).toFixed(1)}" y="${PA}" width="${(X(sgItem.hastaM) - X(sgItem.desdeM)).toFixed(1)}" height="${PB - PA}" fill="${col}" fill-opacity="0.1"/>`);
+      out.push(`<text x="${((X(sgItem.desdeM) + X(sgItem.hastaM)) / 2).toFixed(1)}" y="${PB + 9}" fill="${col}" font-size="8" text-anchor="middle" font-weight="700">${sgItem.id}</text>`);
+      if (sgItem.hastaM < L - 1e-6) {
+        out.push(`<line x1="${X(sgItem.hastaM).toFixed(1)}" x2="${X(sgItem.hastaM).toFixed(1)}" y1="${TA - 2}" y2="${PB}" stroke="${col}" stroke-width="1"/>`);
+      }
+    }
+    for (let i = 0; i < muestras.length; i++) {
+      const m = muestras[i];
+      const sIni = m.s_m;
+      const sFin = i + 1 < muestras.length && muestras[i + 1].s_m >= sIni ? muestras[i + 1].s_m : sIni + 0.12;
+      const e = estabilidadTcrt(m.tcrt);
+      const h = (TB - TA) * alto[e];
+      const col = COL_SEG[m.seg] || '#38bdf8';
+      out.push(`<rect x="${X(sIni).toFixed(1)}" y="${(TB - h).toFixed(1)}" width="${Math.max(2, X(sFin) - X(sIni) - 0.5).toFixed(1)}" height="${h.toFixed(1)}" fill="${col}"${e < 2 ? ' fill-opacity="0.55"' : ''}/>`);
+    }
+    if (muestras.length > 1) {
+      out.push(`<polyline fill="none" stroke="#94a3b8" stroke-width="1.5" points="${muestras.map((m) => `${X(m.s_m).toFixed(1)},${Y(m.atras_cm).toFixed(1)}`).join(' ')}"/>`);
+    }
+    for (const m of muestras) {
+      const col = COL_SEG[m.seg] || '#38bdf8';
+      if (m.frente_cm === null) {
+        out.push(`<circle cx="${X(m.s_m).toFixed(1)}" cy="${PA + 3}" r="2.2" fill="none" stroke="${col}" stroke-width="1"/>`);
+      } else {
+        out.push(`<circle cx="${X(m.s_m).toFixed(1)}" cy="${Y(m.frente_cm).toFixed(1)}" r="2.4" fill="${col}"/>`);
+      }
+    }
+    out.push(`<text x="2" y="${(TA + TB) / 2 + 3}" fill="#94a3b8" font-size="8">TCRT</text>`);
+    out.push(`<text x="2" y="${PA + 6}" fill="#94a3b8" font-size="7.5">200+</text><text x="2" y="${PB}" fill="#94a3b8" font-size="7.5">0 cm</text>`);
+    out.push(`<text x="2" y="${(PA + PB) / 2 + 3}" fill="#94a3b8" font-size="7.5">pared</text>`);
+    out.push(`<text x="${X0}" y="${PB + 9}" fill="#94a3b8" font-size="8">0 m</text><text x="${X1}" y="${PB + 9}" fill="#94a3b8" font-size="8" text-anchor="end">${f(L, 2)} m</text>`);
+    if (!muestras.length) {
+      out.push(`<text x="${X0 + W / 2}" y="${(PA + PB) / 2 + 3}" fill="#94a3b8" font-size="9" text-anchor="middle">sin muestras todavía</text>`);
+    }
+    svg.innerHTML = out.join('');
+    ponTexto($('#perfil-conteo'), `${muestras.length} ${muestras.length === 1 ? 'muestra' : 'muestras'}`);
+  };
+
+  const pintarTablaMuestras = () => {
+    const tbody = $('#tabla-muestras tbody');
+    if (!tbody) return;
+    if (!muestras.length) {
+      tbody.innerHTML = '<tr><td colspan="9">Sin muestras todavía · pulsa ⚡ Encender para registrar</td></tr>';
+      return;
+    }
+    tbody.innerHTML = muestras
+      .slice(-40)
+      .reverse()
+      .map(
+        (m, idx) =>
+          `<tr><td>${muestras.length - idx}</td><td>${f(m.t_s, 1)}</td><td>${f(m.s_m, 2)}</td><td>${m.seg}</td><td>${m.tcrt.join('')}</td><td>${sg(m.e_mm, 1)}</td><td>${f(m.v_ms, 2)}</td><td>${m.frente_cm === null ? '> 4 m' : `${Math.round(m.frente_cm)} cm`}</td><td>${Math.round(m.atras_cm)} cm</td></tr>`
+      )
+      .join('');
+  };
+
+  const registrarMuestraRecorrido = (forzar = false) => {
+    const L = sim.lectura();
+    const largo = L.largo || 8.05;
+    if (!forzar && ultimaMuestraT >= 0 && sim.t - ultimaMuestraT < 0.6 && Math.abs(L.progresoM - ultimaMuestraS) < 0.25) return;
+    ultimaMuestraT = sim.t;
+    ultimaMuestraS = L.progresoM;
+    // Distancia de referencia a pared (si no hay obstáculo inyectado, referencia limpia de pasillo ~150-175 cm)
+    const refAtras = us.inyAtras ? us.atrasCm : Math.round(155 + 15 * Math.sin(L.progresoM * 1.1));
+    const refFrente = us.salud === 'fallo' ? null : us.inyFrente ? us.frenteCm : Math.round(150 + 20 * Math.cos(L.progresoM * 0.9));
+    muestras.push({
+      t_s: sim.t,
+      s_m: L.progresoM,
+      seg: segmentoEn(L.progresoM, largo),
+      tcrt: L.bin.slice(),
+      e_mm: L.eMedido,
+      v_ms: Math.abs(L.v),
+      frente_cm: refFrente,
+      atras_cm: refAtras,
+    });
+    if (muestras.length > 180) muestras.shift();
+    pintarPerfilSvg();
+    if ($('#modal-datos-exactos')?.open) pintarTablaMuestras();
+  };
+
+  const limpiarPerfilRecorrido = () => {
+    muestras.length = 0;
+    ultimaMuestraT = -1;
+    ultimaMuestraS = -1;
+    pintarPerfilSvg();
+    pintarTablaMuestras();
+  };
 
   // ---------------------------------------------------------------- traza de eventos MQTT
   const logMqtt = [];
@@ -84,7 +200,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     if (v === 'general') {
       const z = sim.P.zona;
       const ancho = sim.pistaId === 'B' ? 4.4 : 3.5;
-      const util = canvas.clientWidth >= 900 ? 0.58 : 1;
+      const util = canvas.clientWidth >= 900 ? 0.54 : 1;
       const vert = ((ancho / 2 / Math.tan((camera.fov * Math.PI) / 360)) / Math.min(1, camera.aspect) / util) * 0.85;
       return {pos: new THREE.Vector3(0, Math.max(1.8, vert * 0.85), Math.max(1.2, vert * 0.55)), tgt: new THREE.Vector3(z.x0 + z.ancho / 2, 0, 0)};
     }
@@ -133,7 +249,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     const W = canvas.clientWidth;
     const H = canvas.clientHeight;
     if (W < 900) camera.setViewOffset(W, H, 0, Math.round(H * 0.13), W, H);
-    else camera.setViewOffset(W, H, Math.round(Math.min(255, W * 0.21)), 0, W, H);
+    else camera.setViewOffset(W, H, Math.round(Math.min(278, W * 0.23)), 0, W, H);
     camera.updateProjectionMatrix();
   };
 
@@ -142,11 +258,12 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
   const activo = (k) => ui.teclas.has(k) || ui.botones.has(k);
   const aplicaEntrada = () => {
     const E = sim.entrada;
-    const bloqObstaculo = us.frenteCm < US_PARADA_CM;
+    const bloqFrente = us.salud === 'fallo' || (us.inyFrente && us.frenteCm < US_PARADA_CM);
+    const bloqAtras = us.inyAtras && us.atrasCm < US_PARADA_CM;
     const fCmd = (activo('arriba') ? 1 : 0) - (activo('abajo') ? 1 : 0);
-    E.f = bloqObstaculo && fCmd > 0 ? 0 : fCmd;
+    E.f = bloqFrente && fCmd > 0 ? 0 : bloqAtras && fCmd < 0 ? 0 : fCmd;
     E.t = (activo('izq') ? 1 : 0) - (activo('der') ? 1 : 0);
-    E.freno = activo('stop') || (bloqObstaculo && E.f >= 0 && E.t === 0);
+    E.freno = activo('stop') || (bloqFrente && E.f >= 0 && E.t === 0);
     $$('[data-dp]').forEach((b) => b.classList.toggle('on', activo(b.dataset.dp)));
   };
   const tomaControl = () => {
@@ -154,8 +271,9 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     if (sim.modo === 'auto') ponModo('manual', 'Control manual: tomaste el mando');
   };
   const menuInicio = $('#menu-inicio');
+  const modalDatos = $('#modal-datos-exactos');
   addEventListener('keydown', (e) => {
-    if (menuInicio.open || ui.conexion === 'app') return;
+    if (menuInicio.open || modalDatos?.open || ui.conexion === 'app') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyR' && !e.repeat) return reiniciar();
     if (e.code === 'KeyM' && !e.repeat) return ponModo(sim.modo === 'auto' ? 'manual' : 'auto');
@@ -244,7 +362,6 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
   const ponTexto = (el, txt) => {
     if (el && el.textContent !== txt) el.textContent = txt;
   };
-  // Oculta la barra "Desconectado / Conectar App" en modo local (sin MQTT activo ni ?app=true)
   const sincronizaBarraMqtt = () => {
     if (!placaMqtt || !mqtt) return;
     const mostrar = urlApp || ui.conexion === 'app' || mqtt.conectado || mqtt.estado === 'conectando';
@@ -343,25 +460,22 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     actualizaMpuUi();
   };
   if (bMpuRecuperar) bMpuRecuperar.addEventListener('click', recuperarMpu);
-  const bMpuNormal = $('#b-mpu-normal');
-  if (bMpuNormal) {
-    bMpuNormal.addEventListener('click', () => {
-      if (mqtt.capa3.estado_ruta === 'ERROR_SEGURIDAD') {
-        recuperarMpu();
-        recuperarMpu();
-      } else if (mqtt.capa3.estado_ruta === 'RECUPERACION_MANUAL') {
-        recuperarMpu();
-      } else {
-        mqtt.capa3.pitch = 0;
-        mqtt.capa3.roll = 0;
-        mqtt.capa3.acel_g = 1.0;
-        mqtt.capa3.alerta_mpu = null;
-        actualizaMpuUi();
-      }
-    });
-  }
+  $('#b-mpu-normal')?.addEventListener('click', () => {
+    if (mqtt.capa3.estado_ruta === 'ERROR_SEGURIDAD') {
+      recuperarMpu();
+      recuperarMpu();
+    } else if (mqtt.capa3.estado_ruta === 'RECUPERACION_MANUAL') {
+      recuperarMpu();
+    } else {
+      mqtt.capa3.pitch = 0;
+      mqtt.capa3.roll = 0;
+      mqtt.capa3.acel_g = 1.0;
+      mqtt.capa3.alerta_mpu = null;
+      actualizaMpuUi();
+    }
+  });
 
-  // ---------------------------------------------------------------- Radar ultrasónico adaptado de P02 + ciclo de vida
+  // ---------------------------------------------------------------- Radar dual 360° adaptado de P02 + ciclo de vida
   // Radar ultrasónico adaptado de P02 - TG Robot UCAB 2026
   const radarCard = $('#sensor-hcsr04');
   const radarCanvas = $('#p04-canvas-radar');
@@ -390,80 +504,98 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
   }
 
   function dibujarRadarP02() {
-    const L = prepararLienzo(radarCanvas, 210, 106);
+    const L = prepararLienzo(radarCanvas, 236, 148);
     if (!L) return;
     const {ctx, w, h} = L;
-    const cx = w / 2;
-    const cy = h - 12;
-    const maxR = Math.min(w * 0.44, h - 22);
-    const dCm = us.frenteCm;
-    const z = zonaUltrasonido(dCm);
-    const col = z === 'parada' ? '#EF4444' : z === 'precaucion' ? '#F59E0B' : '#00F2FE';
-    const fill = z === 'parada' ? 'rgba(239,68,68,0.22)' : z === 'precaucion' ? 'rgba(245,158,11,0.16)' : 'rgba(0,242,254,0.11)';
+    const fallo = us.salud === 'fallo';
+    const dF = us.inyFrente ? us.frenteCm : 400;
+    const dR = us.inyAtras ? us.atrasCm : 400;
+    const zF = zonaUltrasonido(dF);
+    const zR = zonaUltrasonido(dR);
+    const colZona = (z) => (z === 'parada' || z === 'fallo' ? '#EF4444' : z === 'precaucion' ? '#F59E0B' : '#00F2FE');
+    const fillZona = (z) => (z === 'parada' || z === 'fallo' ? 'rgba(239,68,68,0.22)' : z === 'precaucion' ? 'rgba(245,158,11,0.16)' : 'rgba(0,242,254,0.12)');
 
-    // Anillos concéntricos 20 / 50 / 80 cm (semicírculo frontal adaptado a tarjeta P04)
+    const cx = w / 2;
+    const cy = h / 2;
+    const maxR = Math.min(w * 0.41, h * 0.43);
+
+    // Anillos concéntricos completos 360° (20 / 50 / 80 cm)
     ctx.lineWidth = 1;
     ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    [[20, 'rgba(239,68,68,0.52)'], [50, 'rgba(245,158,11,0.45)'], [80, 'rgba(0,242,254,0.32)']].forEach(([cm, cRing]) => {
+    [[20, 'rgba(239,68,68,0.52)'], [50, 'rgba(245,158,11,0.45)'], [80, 'rgba(0,242,254,0.3)']].forEach(([cm, col]) => {
       const r = maxR * (cm / US_MAX_CM);
       ctx.beginPath();
-      ctx.strokeStyle = cRing;
-      ctx.arc(cx, cy, r, Math.PI, 0, false);
+      ctx.strokeStyle = col;
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = '#849495';
-      ctx.fillText(String(cm), cx + r - 12, cy - 2);
+      ctx.fillText(String(cm), cx + r + 3, cy + 3);
     });
 
-    // Línea base + etiqueta FRENTE
+    // Línea divisoria horizontal (frente / atrás)
     ctx.strokeStyle = 'rgba(132,148,149,0.28)';
     ctx.beginPath();
-    ctx.moveTo(cx - maxR - 6, cy);
-    ctx.lineTo(cx + maxR + 6, cy);
+    ctx.moveTo(cx - maxR - 8, cy);
+    ctx.lineTo(cx + maxR + 8, cy);
     ctx.stroke();
+
+    // Etiquetas FRENTE ▲ / ATRÁS ▼
     ctx.fillStyle = '#849495';
     ctx.font = '700 8.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'left';
     ctx.fillText('FRENTE ▲', 7, 13);
+    ctx.fillText('ATRÁS ▼', 7, h - 6);
 
-    // Cono de detección (±28° frontal)
-    const baseAng = -Math.PI / 2;
-    const ab = (28 * Math.PI) / 180;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, maxR, baseAng - ab, baseAng + ab, false);
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-
-    // Haz de barrido animado
-    const sw = baseAng + radarSweep;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(sw) * maxR, cy + Math.sin(sw) * maxR);
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-
-    // Eco de obstáculo si está dentro de 80 cm
-    if (us.inyectado && Number.isFinite(dCm) && dCm <= US_MAX_CM) {
-      const r = Math.max(6, (dCm / US_MAX_CM) * maxR);
-      const ey = cy - r;
+    const dibujaSector = (dirSign, dCm, z) => {
+      const baseAng = dirSign < 0 ? -Math.PI / 2 : Math.PI / 2;
+      const ab = (28 * Math.PI) / 180;
       ctx.beginPath();
-      ctx.arc(cx, ey, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = col;
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, maxR, baseAng - ab, baseAng + ab, false);
+      ctx.closePath();
+      ctx.fillStyle = fillZona(z);
       ctx.fill();
+      if (fallo) return;
+      const col = colZona(z);
+      const sw = baseAng + (dirSign < 0 ? radarSweep : -radarSweep);
       ctx.beginPath();
-      ctx.arc(cx, ey, 8.5, 0, Math.PI * 2);
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(sw) * maxR, cy + Math.sin(sw) * maxR);
       ctx.strokeStyle = col;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.8;
       ctx.stroke();
-    }
+      if (Number.isFinite(dCm) && dCm <= US_MAX_CM) {
+        const r = Math.max(6, (dCm / US_MAX_CM) * maxR);
+        const ey = cy + dirSign * r;
+        ctx.beginPath();
+        ctx.arc(cx, ey, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, ey, 8.5, 0, Math.PI * 2);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+    };
 
-    // Chasis del robot en el origen del haz
+    dibujaSector(-1, dF, zF); // Superior: frontal
+    dibujaSector(1, dR, zR);  // Inferior: trasero
+
+    // Chasis central del robot
     ctx.fillStyle = '#181C22';
     ctx.strokeStyle = '#E0FDFF';
-    ctx.lineWidth = 1.4;
-    ctx.fillRect(cx - 9, cy - 5, 18, 10);
-    ctx.strokeRect(cx - 9, cy - 5, 18, 10);
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(cx - 10, cy - 7, 20, 14);
+    ctx.strokeRect(cx - 10, cy - 7, 20, 14);
+
+    if (fallo) {
+      ctx.fillStyle = '#F87171';
+      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('SIN ECO · FALLO', cx, cy - 16);
+      ctx.textAlign = 'left';
+    }
   }
 
   const detenerRadar = () => {
@@ -474,7 +606,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
   };
   const pasoRadar = (ahora) => {
     radarRaf = null;
-    if (!radarVisible || document.hidden || (!sim.encendido && !us.inyectado)) return;
+    if (!radarVisible || document.hidden || (!sim.encendido && !us.inyFrente && !us.inyAtras)) return;
     if (ahora - radarUltimo >= 60) {
       radarUltimo = ahora;
       radarSweep += radarDir * 0.045;
@@ -485,7 +617,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     radarRaf = requestAnimationFrame(pasoRadar);
   };
   const sincronizaCicloRadar = () => {
-    const debeCorrer = radarVisible && !document.hidden && (sim.encendido || us.inyectado);
+    const debeCorrer = radarVisible && !document.hidden && (sim.encendido || us.inyFrente || us.inyAtras);
     if (debeCorrer && radarRaf === null) {
       radarUltimo = performance.now();
       radarRaf = requestAnimationFrame(pasoRadar);
@@ -512,52 +644,77 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
   // Limpieza al salir de la página (pagehide es el reemplazo moderno de unload sin violar Permissions Policy)
   addEventListener('pagehide', limpiarRecursos);
 
-  // ---------------------------------------------------------------- HC-SR04 controles (slider + Quitar obstáculo)
-  const inUs = $('#in-us-frente');
-  const lblUs = $('#lbl-us-frente');
-  const bUsQuitar = $('#b-us-quitar');
+  // ---------------------------------------------------------------- HC-SR04P controles duales (Frente, Atrás + Vivo/OK/Aviso/Fallo)
+  const inUsF = $('#in-us-frente');
+  const inUsR = $('#in-us-atras');
+  const lblUsF = $('#lbl-us-frente');
+  const lblUsR = $('#lbl-us-atras');
   const actualizaUsUi = () => {
-    const z = zonaUltrasonido(us.frenteCm);
+    const zF = zonaUltrasonido(us.inyFrente ? us.frenteCm : 400);
+    const zR = zonaUltrasonido(us.inyAtras ? us.atrasCm : 400);
+    const zMax = us.salud === 'fallo' ? 'fallo' : (zF === 'parada' || zR === 'parada') ? 'parada' : (zF === 'precaucion' || zR === 'precaucion') ? 'precaucion' : 'libre';
     const badge = $('#us-badge');
-    const txtDist = us.inyectado ? `${us.frenteCm} cm` : 'sin eco';
     if (badge) {
-      badge.dataset.zona = z;
-      ponTexto(badge, z === 'parada' ? 'ALERTA' : z === 'precaucion' ? 'PRECAUCIÓN' : 'LIBRE');
+      badge.dataset.zona = zMax;
+      ponTexto(badge, zMax === 'fallo' ? 'FALLO' : zMax === 'parada' ? 'ALERTA' : zMax === 'precaucion' ? 'PRECAUCIÓN' : 'DESPEJADO');
     }
-    ponTexto($('#v-us-frente'), txtDist);
-    ponTexto(lblUs, txtDist);
-    if (bUsQuitar) bUsQuitar.disabled = !us.inyectado;
+    ponTexto($('#v-us-frente'), fmtDistUs(us.frenteCm, us.inyFrente));
+    ponTexto($('#v-us-atras'), fmtDistUs(us.atrasCm, us.inyAtras));
+    ponTexto(lblUsF, us.inyFrente ? `${us.frenteCm} cm` : 'Vivo');
+    ponTexto(lblUsR, us.inyAtras ? `${us.atrasCm} cm` : 'Vivo');
+    $$('[data-us-st]').forEach((b) => b.classList.toggle('activo', b.dataset.usSt === us.salud));
     dibujarRadarP02();
     sincronizaCicloRadar();
   };
-  if (inUs) {
-    inUs.addEventListener('input', (e) => {
-      us.inyectado = true;
+  if (inUsF) {
+    inUsF.addEventListener('input', (e) => {
+      us.inyFrente = true;
       us.frenteCm = Number(e.target.value);
+      us.salud = us.frenteCm < US_PARADA_CM ? 'aviso' : 'ok';
       aplicaEntrada();
       actualizaUsUi();
       if (us.frenteCm < US_PARADA_CM) {
         actualizaModoTxt(`HC-SR04P frontal (${us.frenteCm} cm < ${US_PARADA_CM} cm): parada de seguridad`);
         registrarEventoMqtt(`HC-SR04P obstáculo frontal ${us.frenteCm} cm (parada)`, 'QoS 0');
-      } else {
-        actualizaModoTxt();
-      }
+      } else actualizaModoTxt();
       actualizaDetallesJson();
       solicitarCuadro();
     });
   }
-  if (bUsQuitar) {
-    bUsQuitar.addEventListener('click', () => {
-      us.inyectado = false;
-      us.frenteCm = 400;
-      if (inUs) inUs.value = '80';
+  if (inUsR) {
+    inUsR.addEventListener('input', (e) => {
+      us.inyAtras = true;
+      us.atrasCm = Number(e.target.value);
+      if (us.salud === 'fallo' || us.salud === 'vivo') us.salud = us.atrasCm < US_PARADA_CM ? 'aviso' : 'ok';
+      aplicaEntrada();
+      actualizaUsUi();
+      actualizaDetallesJson();
+      solicitarCuadro();
+    });
+  }
+  $$('[data-us-st]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const st = btn.dataset.usSt;
+      us.salud = st;
+      if (st === 'vivo' || st === 'ok') {
+        us.inyFrente = false;
+        us.inyAtras = false;
+        us.frenteCm = 400;
+        us.atrasCm = 400;
+        if (inUsF) inUsF.value = '80';
+        if (inUsR) inUsR.value = '80';
+      } else if (st === 'aviso') {
+        us.inyFrente = true;
+        us.frenteCm = 35;
+        if (inUsF) inUsF.value = '35';
+      }
       aplicaEntrada();
       actualizaUsUi();
       actualizaModoTxt();
       actualizaDetallesJson();
       solicitarCuadro();
     });
-  }
+  });
 
   // ---------------------------------------------------------------- Canvas Velocímetro & IMU circular
   const velCanvas = $('#p04-canvas-vel');
@@ -602,7 +759,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     ctx.fill();
   }
   function dibujarImu() {
-    const L = prepararLienzo(imuCanvas, 68, 68);
+    const L = prepararLienzo(imuCanvas, 64, 64);
     if (!L) return;
     const {ctx, w, h} = L;
     const cx = w / 2;
@@ -638,7 +795,6 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     ctx.arc(cx, cy, rad, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Etiquetas de orientación IDA 0° / 180° + marca central
     ctx.fillStyle = '#94a3b8';
     ctx.font = '700 7.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textAlign = 'center';
@@ -655,7 +811,6 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     ctx.stroke();
   }
 
-  // Consigna de velocidad (máx. 0.46 m/s) -> escala sim.pd.base sin alterar el motor físico
   const inConsigna = $('#in-consigna');
   const lblConsigna = $('#lbl-consigna');
   if (inConsigna) {
@@ -669,7 +824,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     });
   }
 
-  // ---------------------------------------------------------------- botones de la barra y menú engranaje (⚙)
+  // ---------------------------------------------------------------- botones de la barra, perfil y menú engranaje (⚙)
   const bEncender = $('#b-encender');
   const encenderTxt = $('#encender-txt');
   const dpad = $('#dpad');
@@ -730,6 +885,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
       }
       renderizarCuadro(0);
     } else {
+      registrarMuestraRecorrido(true);
       if (mqtt.conectado) mqtt.publicarTelemetria();
       solicitarCuadro();
     }
@@ -765,6 +921,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     sim.setPista(id);
     enc.izq = 0;
     enc.der = 0;
+    limpiarPerfilRecorrido();
     $$('[data-pista]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pista === id)));
     $('#pista-desc').textContent = PISTAS[id].descripcion;
     construyeBarra();
@@ -781,6 +938,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     sim.reiniciar();
     enc.izq = 0;
     enc.der = 0;
+    limpiarPerfilRecorrido();
     irA(ui.vista, true);
     pintaPlaca(0);
     refresca();
@@ -812,6 +970,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
       dibujarRadarP02();
       dibujarVelocimetro(sim.v);
       dibujarImu();
+      pintarPerfilSvg();
     }
   });
   bDpad.addEventListener('click', () => {
@@ -821,15 +980,25 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     bDpad.setAttribute('aria-pressed', String(!oculto));
     if (oculto) soltarTodo();
   });
-  const detallesBox = $('#detalles-tecnicos');
-  if (detallesBox) {
-    detallesBox.addEventListener('toggle', () => {
-      if (detallesBox.open) actualizaDetallesJson();
-    });
-  }
+
+  // Botones del Perfil del Recorrido (Ver datos exactos + Limpiar y reiniciar viaje)
+  $('#btn-datos-exactos')?.addEventListener('click', () => {
+    if (!modalDatos) return;
+    pintarTablaMuestras();
+    actualizaDetallesJson(true);
+    if (!modalDatos.open) modalDatos.showModal();
+  });
+  $('#btn-cerrar-datos')?.addEventListener('click', () => modalDatos?.close());
+  modalDatos?.addEventListener('click', (e) => {
+    if (e.target === modalDatos) modalDatos.close();
+  });
+  $('#btn-limpiar-viaje')?.addEventListener('click', () => {
+    ponEncendido(false);
+    reiniciar();
+  });
   sincronizaDpad();
 
-  // Menú engranaje (⚙): Conectar con la App (MQTT) + Cambiar pista/modo
+  // Menú engranaje (⚙)
   const cerrarMenuCfg = () => {
     if (!menuConfig) return;
     menuConfig.hidden = true;
@@ -844,11 +1013,8 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
   });
   $('#b-cfg-mqtt')?.addEventListener('click', () => {
     cerrarMenuCfg();
-    if (mqtt.conectado || mqtt.estado === 'conectando') {
-      ponConexion('local');
-    } else {
-      ponConexion('app');
-    }
+    if (mqtt.conectado || mqtt.estado === 'conectando') ponConexion('local');
+    else ponConexion('app');
   });
   $('#b-cfg-sesion')?.addEventListener('click', () => {
     cerrarMenuCfg();
@@ -943,8 +1109,8 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
       ponTexto(el, `${f(sim.vbat, 1)} V`);
     }
   };
-  const actualizaDetallesJson = () => {
-    if (!detallesBox || !detallesBox.open || !mqtt) return;
+  const actualizaDetallesJson = (forzar = false) => {
+    if ((!forzar && !modalDatos?.open) || !mqtt) return;
     const L = sim.lectura();
     const estPreview = {
       estado: sim.modo === 'auto' ? 'autonomo' : 'manual',
@@ -953,8 +1119,9 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
       sensores: L.bin,
       v_izq: Number(sim.vel.izq.toFixed(2)),
       v_der: Number(sim.vel.der.toFixed(2)),
-      us_frente_cm: us.inyectado ? us.frenteCm : 150,
-      parada: us.frenteCm < US_PARADA_CM ? 'obstaculo_frente' : mqtt.parada,
+      us_frente_cm: us.inyFrente ? us.frenteCm : 150,
+      us_atras_cm: us.inyAtras ? us.atrasCm : 160,
+      parada: us.inyFrente && us.frenteCm < US_PARADA_CM ? 'obstaculo_frente' : mqtt.parada,
     };
     set('json-estado', JSON.stringify(estPreview, null, 2));
     const ordPreview = mqtt.ultimoAck
@@ -1029,7 +1196,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     if (!mmCanvas || !mmCtx) return;
     const rect = mmCanvas.getBoundingClientRect();
     const cssW = Math.max(160, Math.round(rect.width || mmCanvas.width));
-    const cssH = Math.max(66, Math.round(rect.height || mmCanvas.height));
+    const cssH = Math.max(64, Math.round(rect.height || mmCanvas.height));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (mmCanvas.width !== Math.round(cssW * dpr) || mmCanvas.height !== Math.round(cssH * dpr)) {
       mmCanvas.width = Math.round(cssW * dpr);
@@ -1155,10 +1322,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     const dir = calcularDireccion(L);
     set('v-dir', dir);
     const dirBadge = nodo('#v-dir-badge');
-    if (dirBadge) {
-      dirBadge.textContent = dir;
-      dirBadge.dataset.ok = dir === 'DETENIDO' ? '1' : '1';
-    }
+    if (dirBadge) dirBadge.textContent = dir;
     dibujarVelocimetro(L.v);
     set('v-vel', `${f(Math.abs(L.v), 2)} m/s`);
     set('v-dist', `${f(L.distancia, 1)} m`);
@@ -1171,7 +1335,8 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     set('v-pwm', `${Math.round(L.pwm.izq * 100)} / ${Math.round(L.pwm.der * 100)} %`);
     set('v-enc-detalle', `${Math.round(enc.izq)} / ${Math.round(enc.der)} pls`);
     set('v-prog', `${f(L.progresoM, 2)} de ${f(L.largo, 2)} m`);
-    actualizaDetallesJson();
+    if (sim.encendido) registrarMuestraRecorrido(false);
+    actualizaDetallesJson(false);
     const marcaLeft = `${((L.progresoM / L.largo) * 100).toFixed(2)}%`;
     if (marcaLeft !== prevMarca) {
       prevMarca = marcaLeft;
@@ -1248,11 +1413,11 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     }
     pose.position.set(sim.eje.x - Math.sin(sim.eje.th) * ZA, 0, sim.eje.z - Math.cos(sim.eje.th) * ZA);
     pose.rotation.y = sim.eje.th;
-    const zF = zonaUltrasonido(us.frenteCm);
-    const zR = zonaUltrasonido(us.atrasCm);
+    const zF = zonaUltrasonido(us.inyFrente ? us.frenteCm : 400);
+    const zR = zonaUltrasonido(us.inyAtras ? us.atrasCm : 400);
     robot.update({
       ang: anim.ang, arm: anim.arm, xray: 0, explode: 0, wires: 1, t: ui.t, flow: anim.flow, act: anim.act, hall: anim.hall,
-      sens: sim.lectura().bin, zonaF: zF, zonaR: zR, dF: us.frenteCm / 100, dR: us.atrasCm / 100, sel: null,
+      sens: sim.lectura().bin, zonaF: zF, zonaR: zR, dF: (us.inyFrente ? us.frenteCm : 400) / 100, dR: (us.inyAtras ? us.atrasCm : 400) / 100, sel: null,
     });
     sol.position.set(sim.eje.x + 1.0, 2.4, sim.eje.z + 0.8);
     sol.target.position.set(sim.eje.x, 0, sim.eje.z);
@@ -1297,6 +1462,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
     dibujarRadarP02();
     dibujarVelocimetro(sim.v);
     dibujarImu();
+    pintarPerfilSvg();
     solicitarCuadro();
   }).observe(canvas);
   resize();
@@ -1304,6 +1470,7 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
   actualizaUsUi();
   actualizaBateriaUi();
   actualizaMpuUi();
+  pintarPerfilSvg();
   if (urlApp) ui.conexion = 'app';
   sincronizaBarraMqtt();
   ponModo('auto');
@@ -1315,5 +1482,5 @@ function iniciar({renderer, scene, camera, controls, sol, pose, resize, ponerPis
   avisoTeclado();
 
   // ayuda para capturas y pruebas del navegador
-  window.SIM1 = {sim, ui, mqtt, us, enc, irA, ponModo, ponPista, ponEncendido, ponConexion, abrirMenuInicio, pintaMinimapa, dibujarRadarP02, reiniciar, camera, controls, pulsa, suelta, IDS_PISTA, repintado};
+  window.SIM1 = {sim, ui, mqtt, us, enc, muestras, irA, ponModo, ponPista, ponEncendido, ponConexion, abrirMenuInicio, pintaMinimapa, dibujarRadarP02, pintarPerfilSvg, reiniciar, camera, controls, pulsa, suelta, IDS_PISTA, repintado};
 }

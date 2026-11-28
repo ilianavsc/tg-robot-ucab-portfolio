@@ -56,7 +56,7 @@
       <button type="button" class="dp" data-dp="abajo" aria-label="Retroceder" style="grid-area:d">▼</button>
     </div>
 
-    <aside class="datos" id="datos" aria-label="Consola de sensores y telemetría en vivo">
+    <aside class="datos" id="datos" aria-label="Consola de sensores y perfil del recorrido">
       <section class="resumen">
         <!-- Cabecera compacta ESP32 + Enlace MQTT (oculto por defecto en modo local) -->
         <div class="placa" id="placa-esp32" role="group" aria-label="Estado de la placa ESP32 y enlace MQTT">
@@ -81,7 +81,7 @@
             <span class="minimapa-pista mono" id="minimapa-pista">Pista A · 8,05 m</span>
             <span class="minimapa-kpi mono"><span id="v-dist">0,0 m</span> · <span id="v-vuelta">V1 0,0 s</span></span>
           </div>
-          <canvas id="minimapa-canvas" width="420" height="78" aria-label="Trazado de la pista con INICIO, PC1, PC2, PC3 y posición en vivo del robot"></canvas>
+          <canvas id="minimapa-canvas" width="460" height="74" aria-label="Trazado de la pista con INICIO, PC1, PC2, PC3 y posición en vivo del robot"></canvas>
           <div class="minimapa-leyenda mono" id="minimapa-leyenda"></div>
         </div>
 
@@ -109,22 +109,33 @@
             </div>
           </article>
 
-          <!-- 2 · HC-SR04P · frente (con Radar adaptado de P02) -->
-          <article class="hw-card" id="sensor-hcsr04" aria-label="HC-SR04P · frente">
+          <!-- 2 · HC-SR04P · Radar dual 360° (Frente ▲ + Atrás ▼) -->
+          <article class="hw-card" id="sensor-hcsr04" aria-label="HC-SR04P · Radar dual">
             <div class="hw-card-head">
-              <span class="hw-card-title">HC-SR04P · frente</span>
-              <span class="hw-badge" id="us-badge" data-zona="libre">LIBRE</span>
+              <span class="hw-card-title">HC-SR04P · Radar dual</span>
+              <span class="hw-badge" id="us-badge" data-zona="libre">DESPEJADO</span>
             </div>
-            <canvas class="hw-cv hw-cv-radar" id="p04-canvas-radar" width="210" height="106" role="img" aria-label="Radar ultrasónico HC-SR04P con anillos a 20, 50 y 80 cm"></canvas>
-            <div class="hw-metric">
-              <span class="hw-metric-k">DISTANCIA</span>
-              <b class="hw-metric-v mono" id="v-us-frente">sin eco</b>
+            <canvas class="hw-cv hw-cv-radar" id="p04-canvas-radar" width="236" height="148" role="img" aria-label="Radar dual 360° HC-SR04P: frente arriba y atrás abajo con anillos a 20, 50 y 80 cm"></canvas>
+            <div class="hw-metrics-row">
+              <div class="hw-metric"><span class="hw-metric-k">FRENTE</span><b class="hw-metric-v mono" id="v-us-frente">&gt; 4 m</b></div>
+              <div class="hw-metric"><span class="hw-metric-k">ATRÁS</span><b class="hw-metric-v mono" id="v-us-atras">&gt; 4 m</b></div>
             </div>
-            <label class="hw-ctrl" for="in-us-frente">
-              <span class="hw-ctrl-lbl"><span>Inyectar obstáculo</span><span class="hw-ctrl-val mono" id="lbl-us-frente">sin eco</span></span>
-              <input id="in-us-frente" type="range" min="5" max="80" step="1" value="80">
-            </label>
-            <button type="button" class="hw-mini-btn" id="b-us-quitar" disabled>Quitar obstáculo</button>
+            <div class="hw-ctrl-2">
+              <label class="hw-ctrl" for="in-us-frente">
+                <span class="hw-ctrl-lbl"><span>Frente</span><span class="hw-ctrl-val mono" id="lbl-us-frente">Vivo</span></span>
+                <input id="in-us-frente" type="range" min="5" max="80" step="1" value="80">
+              </label>
+              <label class="hw-ctrl" for="in-us-atras">
+                <span class="hw-ctrl-lbl"><span>Atrás</span><span class="hw-ctrl-val mono" id="lbl-us-atras">Vivo</span></span>
+                <input id="in-us-atras" type="range" min="5" max="80" step="1" value="80">
+              </label>
+            </div>
+            <div class="hw-seg-4" role="group" aria-label="Estado del radar HC-SR04P">
+              <button type="button" class="hw-vivo activo" id="b-us-quitar" data-us-st="vivo">● Vivo</button>
+              <button type="button" class="hw-mini-btn" data-us-st="ok">OK</button>
+              <button type="button" class="hw-mini-btn aviso" data-us-st="aviso">Aviso</button>
+              <button type="button" class="hw-mini-btn fallo" data-us-st="fallo">Fallo</button>
+            </div>
           </article>
 
           <!-- 3 · Velocidad · Dir. -->
@@ -149,7 +160,7 @@
               </div>
             </div>
             <div class="hw-metrics-row">
-              <div class="hw-metric"><span class="hw-metric-k">VEL.</span><b class="hw-metric-v mono" id="v-vel">0,00 m/s</b></div>
+              <div class="hw-metric"><span class="hw-metric-k">VELOCIDAD</span><b class="hw-metric-v mono" id="v-vel">0,00 m/s</b></div>
               <div class="hw-metric"><span class="hw-metric-k">DIRECCIÓN</span><b class="hw-metric-v mono" id="v-dir">DETENIDO</b></div>
             </div>
             <label class="hw-ctrl" for="in-consigna">
@@ -181,79 +192,113 @@
             <button class="mpu-btn rec" type="button" id="b-mpu-recuperar" hidden>Recuperación manual</button>
           </article>
         </div>
+
+        <!-- Perfil del Recorrido estilo Gemelo Digital (P05) -->
+        <section class="perfil-panel" id="perfil-recorrido" aria-label="Perfil del recorrido: TCRT5000 y paredes de referencia">
+          <div class="perfil-cab">
+            <h4>PERFIL DEL RECORRIDO · TCRT5000 Y PAREDES DE REFERENCIA</h4>
+            <span class="badge-chip mono" id="perfil-conteo">0 muestras</span>
+          </div>
+          <svg id="perfil-svg" viewBox="0 0 320 128" role="img" aria-label="Perfil del recorrido: estabilidad sobre la línea TCRT5000 por segmentos S1, S2 y S3 y distancia a paredes de referencia"></svg>
+          <div class="perfil-leyenda mono" id="perfil-leyenda">
+            <span><i style="background:#38bdf8"></i>S1</span>
+            <span><i style="background:#f59e0b"></i>S2</span>
+            <span><i style="background:#a78bfa"></i>S3</span>
+            <span>barra alta = centrada · media = corrigiendo · baja = sin línea</span>
+          </div>
+          <div class="perfil-acciones">
+            <button type="button" class="btn-accion-perfil info" id="btn-datos-exactos" aria-haspopup="dialog" aria-controls="modal-datos-exactos">🔍 Ver datos exactos</button>
+            <button type="button" class="btn-accion-perfil aviso" id="btn-limpiar-viaje">♻ Limpiar y reiniciar viaje</button>
+          </div>
+        </section>
       </section>
 
       <button class="btn chico mas" type="button" id="b-mas" aria-expanded="false" aria-controls="detalle">Más datos ▴</button>
-
-      <div class="detalle" id="detalle">
-        <details class="detalles-box" id="detalles-tecnicos">
-          <summary class="detalles-sum">Ver detalles técnicos y JSON MQTT</summary>
-          <div class="detalles-cuerpo">
-            <section class="det-sec">
-              <h3>Payloads MQTT en vivo</h3>
-              <div class="json-bloque">
-                <div class="json-cab"><code class="mono">robot/estado</code><span class="qos-tag mono">QoS 0</span></div>
-                <pre class="json-pre mono" id="json-estado">{}</pre>
-              </div>
-              <div class="json-bloque">
-                <div class="json-cab"><code class="mono">robot/ordenes · ack</code><span class="qos-tag mono">QoS 1</span></div>
-                <pre class="json-pre mono" id="json-ordenes">Sin órdenes remotas todavía</pre>
-              </div>
-              <div class="json-bloque">
-                <div class="json-cab"><code class="mono">robot/alertas</code><span class="qos-tag mono qos-2">QoS 2</span></div>
-                <pre class="json-pre mono" id="json-alertas">Sin alertas activas</pre>
-              </div>
-            </section>
-
-            <section class="det-sec">
-              <h3>Lecturas numéricas de sensores</h3>
-              <div class="fila"><span class="k">TCRT5000 ADC (0–4095)</span><b class="v mono" id="v-raw">—</b></div>
-              <div class="fila"><span class="k">Desvío real</span><b class="v mono" id="v-ereal">+0,0 mm</b></div>
-              <div class="fila"><span class="k">PWM izq / der</span><b class="v mono" id="v-pwm">0 / 0 %</b></div>
-              <div class="fila"><span class="k">Encoders (izq / der)</span><b class="v mono" id="v-enc-detalle">0 / 0 pls</b></div>
-              <div class="fila"><span class="k">Salidas de línea</span><b class="v mono" id="v-salidas">0</b></div>
-              <div class="fila"><span class="k">Última vuelta</span><b class="v mono" id="v-ultima">—</b></div>
-            </section>
-
-            <section class="det-sec">
-              <h3>Traza de eventos MQTT</h3>
-              <ul class="log-mqtt mono" id="log-mqtt" aria-live="off">
-                <li>Sin eventos MQTT registrados</li>
-              </ul>
-            </section>
-
-            <section class="det-sec">
-              <h3>Tramo y pista</h3>
-              <div class="fila"><span class="k">Tramo · tiempo</span><b class="v mono" id="v-tramo">—</b></div>
-              <p class="nota-mini" id="tramo-nombre"></p>
-              <div class="fila"><span class="k">Tramo anterior</span><b class="v mono" id="v-tramo-prev">—</b></div>
-              <div class="fila"><span class="k">Avance</span><b class="v mono" id="v-prog">—</b></div>
-              <div class="progreso" id="progreso" aria-hidden="true"></div>
-              <p class="nota-mini" id="pista-desc"></p>
-            </section>
-
-            <section class="det-sec">
-              <h3>Comparación (esta sesión)</h3>
-              <div class="tabla-scroll">
-                <table id="comparacion">
-                  <thead><tr><th scope="col">Pista·modo</th><th scope="col">Vueltas</th><th scope="col">Mejor (s)</th><th scope="col">v (m/s)</th><th scope="col">e máx</th><th scope="col">e rms</th><th scope="col">Salidas</th></tr></thead>
-                  <tbody></tbody>
-                </table>
-              </div>
-            </section>
-
-            <section class="det-sec">
-              <details class="sub-detalles">
-                <summary>Ajustes del PD y batería 3S</summary>
-                <div id="ajustes-cuerpo" class="ajustes"></div>
-              </details>
-            </section>
-          </div>
-        </details>
-      </div>
+      <div class="detalle" id="detalle"></div>
     </aside>
   </div>
 </div>
+
+<!-- Modal Datos Exactos (Muestras del Recorrido + JSON MQTT + Traza + Ajustes PD) -->
+<dialog class="modal-datos" id="modal-datos-exactos" aria-labelledby="modal-datos-tit">
+  <div class="modal-datos-cab">
+    <h2 id="modal-datos-tit">Datos exactos del recorrido y telemetría MQTT</h2>
+    <button type="button" class="btn chico suave" id="btn-cerrar-datos" aria-label="Cerrar ventana de datos exactos">✕ Cerrar</button>
+  </div>
+  <div class="modal-datos-cuerpo">
+    <section class="det-sec">
+      <h3>Muestras registradas en el recorrido</h3>
+      <div class="tabla-scroll">
+        <table id="tabla-muestras">
+          <thead><tr><th scope="col">#</th><th scope="col">t (s)</th><th scope="col">s (m)</th><th scope="col">Seg</th><th scope="col">TCRT</th><th scope="col">e (mm)</th><th scope="col">v (m/s)</th><th scope="col">Frente</th><th scope="col">Atrás</th></tr></thead>
+          <tbody><tr><td colspan="9">Sin muestras todavía · pulsa ⚡ Encender para registrar</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="det-sec">
+      <h3>Payloads MQTT en vivo</h3>
+      <div class="json-grid">
+        <div class="json-bloque">
+          <div class="json-cab"><code class="mono">robot/estado</code><span class="qos-tag mono">QoS 0</span></div>
+          <pre class="json-pre mono" id="json-estado">{}</pre>
+        </div>
+        <div class="json-bloque">
+          <div class="json-cab"><code class="mono">robot/ordenes · ack</code><span class="qos-tag mono">QoS 1</span></div>
+          <pre class="json-pre mono" id="json-ordenes">Sin órdenes remotas todavía</pre>
+        </div>
+        <div class="json-bloque">
+          <div class="json-cab"><code class="mono">robot/alertas</code><span class="qos-tag mono qos-2">QoS 2</span></div>
+          <pre class="json-pre mono" id="json-alertas">Sin alertas activas</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="det-sec">
+      <h3>Lecturas numéricas de sensores</h3>
+      <div class="fila"><span class="k">TCRT5000 ADC (0–4095)</span><b class="v mono" id="v-raw">—</b></div>
+      <div class="fila"><span class="k">Desvío real</span><b class="v mono" id="v-ereal">+0,0 mm</b></div>
+      <div class="fila"><span class="k">PWM izq / der</span><b class="v mono" id="v-pwm">0 / 0 %</b></div>
+      <div class="fila"><span class="k">Encoders (izq / der)</span><b class="v mono" id="v-enc-detalle">0 / 0 pls</b></div>
+      <div class="fila"><span class="k">Salidas de línea</span><b class="v mono" id="v-salidas">0</b></div>
+      <div class="fila"><span class="k">Última vuelta</span><b class="v mono" id="v-ultima">—</b></div>
+    </section>
+
+    <section class="det-sec">
+      <h3>Traza de eventos MQTT</h3>
+      <ul class="log-mqtt mono" id="log-mqtt" aria-live="off">
+        <li>Sin eventos MQTT registrados</li>
+      </ul>
+    </section>
+
+    <section class="det-sec">
+      <h3>Tramo y pista</h3>
+      <div class="fila"><span class="k">Tramo · tiempo</span><b class="v mono" id="v-tramo">—</b></div>
+      <p class="nota-mini" id="tramo-nombre"></p>
+      <div class="fila"><span class="k">Tramo anterior</span><b class="v mono" id="v-tramo-prev">—</b></div>
+      <div class="fila"><span class="k">Avance</span><b class="v mono" id="v-prog">—</b></div>
+      <div class="progreso" id="progreso" aria-hidden="true"></div>
+      <p class="nota-mini" id="pista-desc"></p>
+    </section>
+
+    <section class="det-sec">
+      <h3>Comparación (esta sesión)</h3>
+      <div class="tabla-scroll">
+        <table id="comparacion">
+          <thead><tr><th scope="col">Pista·modo</th><th scope="col">Vueltas</th><th scope="col">Mejor (s)</th><th scope="col">v (m/s)</th><th scope="col">e máx</th><th scope="col">e rms</th><th scope="col">Salidas</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="det-sec">
+      <details class="sub-detalles">
+        <summary>Ajustes del PD y batería 3S</summary>
+        <div id="ajustes-cuerpo" class="ajustes"></div>
+      </details>
+    </section>
+  </div>
+</dialog>
 
 <dialog class="menu-inicio" id="menu-inicio" aria-labelledby="menu-inicio-titulo">
   <form method="dialog" class="menu-card" id="form-inicio">
