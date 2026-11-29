@@ -200,9 +200,23 @@
     return null;
   }
 
+  /* Calibración (3–5): UN segmento por viaje. Escaneo 3/5 → S1 · 4/5 → S2 · 5/5 → S3.
+   * Cada segmento está "calibrado" cuando su escaneo terminó, "en_curso" mientras su escaneo corre
+   * (registro activo) y "pendiente" en cualquier otro caso. */
+  function estadoCalibSegmentos(est) {
+    return ["S1", "S2", "S3"].map(function (id, idx) {
+      var k = 3 + idx;
+      var hecho = Boolean(est && est.escaneosCompletos && est.escaneosCompletos[k]);
+      var rk = est && est.registrosCalib ? est.registrosCalib[k] : null;
+      var enCurso = !hecho && Boolean(rk && rk.activo);
+      return { id: id, escaneo: k, estado: hecho ? "calibrado" : (enCurso ? "en_curso" : "pendiente") };
+    });
+  }
+
   /* Estilo de trazo por segmento:
    * - Fase 2: línea punteada coloreada progresiva (S1 → S2 → S3)
-   * - Fase 3: pista completa en línea punteada + transición progresiva a línea sólida coloreada (S1 → S2 → S3)
+   * - Fase 3: pista completa en trazo base neutro punteado (sin color); cada viaje de calibración colorea en sólido
+   *   SOLO su segmento, progresivamente con el avance del robot (3/5 → S1, 4/5 → S2, 5/5 → S3); los ya calibrados quedan sólidos
    * - Fase 4: línea sólida coloreada completa */
   function estiloTrazoSegmentos(fase, sActual, regCompleto, est, largoM, SE) {
     var L = Math.max(0.5, Number(largoM) || 9.0);
@@ -211,7 +225,7 @@
       fase === 4 || (fase === 2 && Boolean(regCompleto)) || (fase === 3 && Boolean(est && est.calibrada) && !regCompleto),
       L, SE
     );
-    var progF3 = progresoColorSegmentos(sActual, Boolean(regCompleto) || Boolean(est && est.calibrada), L, SE);
+    var calib = estadoCalibSegmentos(est);
     return SE.segmentos(L).map(function (sg, idx) {
       if (fase === 2) {
         return {
@@ -222,11 +236,14 @@
         };
       }
       if (fase === 3) {
+        var ec = calib[idx].estado;
+        var hasta = ec === "calibrado" ? sg.hastaM : (ec === "en_curso" ? r(clamp(Number(sActual) || 0, sg.desdeM, sg.hastaM), 3) : sg.desdeM);
         return {
           id: sg.id, desdeM: sg.desdeM, hastaM: sg.hastaM,
-          punteadoBase: true,
+          punteadoBase: false, /* el trazo base neutro lo dibuja la página; ningún color antes de su viaje */
           punteadoColorHastaM: sg.desdeM,
-          solidoHastaM: progF3[idx].pintadoHastaM
+          solidoHastaM: hasta,
+          calib: ec
         };
       }
       return {
@@ -828,6 +845,7 @@
     tickMuestreo: tickMuestreo,
     siguientePasoGuiado: siguientePasoGuiado,
     estiloTrazoSegmentos: estiloTrazoSegmentos,
+    estadoCalibSegmentos: estadoCalibSegmentos,
     progresoColorSegmentos: progresoColorSegmentos,
     seleccionarModoRutaCompleta: seleccionarModoRutaCompleta,
     seleccionarPorPC: seleccionarPorPC,

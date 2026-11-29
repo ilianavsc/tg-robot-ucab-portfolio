@@ -1050,13 +1050,51 @@ module.exports = async function (ctx) {
 
     const estCal = CM.crearEstado(PE, SE, 9.0);
     const estF3 = CM.estiloTrazoSegmentos(3, 4.2, false, estCal, 9.0, SE);
-    assert.ok(estF3.every((x) => x.punteadoBase === true), "Escaneo 3 arranca toda la pista punteada");
-    assert.strictEqual(estF3[0].solidoHastaM, 3.0, "S1 consolidado sólido");
-    assert.strictEqual(estF3[1].solidoHastaM, 4.2, "S2 consolidándose progresivamente");
-    assert.strictEqual(estF3[2].solidoHastaM, 6.0, "S3 aún en punteado");
+    assert.ok(estF3.every((x) => x.punteadoBase === false && x.solidoHastaM === x.desdeM), "antes de Escaneo 3/5: solo trazo base neutro, ningún segmento coloreado");
 
     /* 4. Ocultar Fijar parada permanente hasta 8 viajes */
     assert.ok(/id="btn-fijar-permanente"[^>]*hidden/.test(html), "oculto por defecto en HTML");
     assert.ok(/\$\("btn-fijar-permanente"\)\.hidden\s*=\s*!desbloq/.test(html), "oculto dinámicamente con < 8 viajes");
+  });
+
+  await prueba("Calibración (3–5): un segmento por viaje — 3/5 colorea solo S1, 4/5 suma S2, 5/5 suma S3; reiniciar o cambiar de pista limpia los colores", () => {
+    const L = 9.0, reg1 = PE.crear(), reg2 = PE.crear();
+    const est = CM.crearEstado(PE, SE, L);
+    const sol = (s) => CM.estiloTrazoSegmentos(3, s, false, est, L, SE).map((x) => x.solidoHastaM);
+    const estados = () => CM.estadoCalibSegmentos(est).map((x) => x.estado).join(",");
+    assert.deepStrictEqual(sol(4.2), [0, 3, 6], "antes de 3/5: S1, S2 y S3 sin color");
+    assert.strictEqual(estados(), "pendiente,pendiente,pendiente");
+    assert.ok(CM.estiloTrazoSegmentos(3, 4.2, false, est, L, SE).every((x) => !x.punteadoBase), "sin punteado de color previo");
+    /* Escaneo 3/5 en curso: S1 se colorea progresivamente; S2 y S3 siguen neutros aunque el robot pase por ellos */
+    est.registrosCalib[3].activo = true;
+    assert.deepStrictEqual(sol(1.8), [1.8, 3, 6]);
+    assert.deepStrictEqual(sol(7.5), [3, 3, 6], "pasado PC1, S1 completo y S2/S3 sin color");
+    assert.strictEqual(estados(), "en_curso,pendiente,pendiente");
+    CM.completarEscaneoRapido(est, 3, reg1, reg2, SE, L, "B");
+    assert.deepStrictEqual(sol(8.85), [3, 3, 6], "tras 3/5: solo S1 coloreado");
+    assert.strictEqual(estados(), "calibrado,pendiente,pendiente");
+    /* Escaneo 4/5: S1 se mantiene y se colorea S2 */
+    est.registrosCalib[4].activo = true;
+    assert.deepStrictEqual(sol(1.0), [3, 3, 6], "4/5 en S1: S2 todavía sin color");
+    assert.deepStrictEqual(sol(4.2), [3, 4.2, 6]);
+    CM.completarEscaneoRapido(est, 4, reg1, reg2, SE, L, "B");
+    assert.deepStrictEqual(sol(8.85), [3, 6, 6], "tras 4/5: S1 + S2");
+    assert.strictEqual(estados(), "calibrado,calibrado,pendiente");
+    assert.strictEqual(est.calibrada, false, "Operación MVP sigue bloqueada");
+    /* Escaneo 5/5: se colorea S3 y queda la pista completa */
+    est.registrosCalib[5].activo = true;
+    assert.deepStrictEqual(sol(7.5), [3, 6, 7.5]);
+    CM.completarEscaneoRapido(est, 5, reg1, reg2, SE, L, "B");
+    assert.deepStrictEqual(sol(0), [3, 6, 9], "tras 5/5: S1 + S2 + S3");
+    assert.strictEqual(estados(), "calibrado,calibrado,calibrado");
+    assert.strictEqual(est.calibrada, true, "5/5 habilita Operación MVP");
+    /* Cambio de pista (A = 8,05 m) o reinicio: vuelve a la pista neutra, sin colores de la anterior */
+    CM.reiniciar(est, PE, SE, 8.05);
+    const solA = CM.estiloTrazoSegmentos(3, 5.0, false, est, 8.05, SE);
+    assert.ok(solA.every((x) => x.solidoHastaM === x.desdeM), "pista A limpia tras reiniciar");
+    assert.strictEqual(estados(), "pendiente,pendiente,pendiente");
+    /* La página usa el estado para la leyenda y para los puntos de muestreo */
+    const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+    assert.ok(/CM\.estadoCalibSegmentos\(CM_EST\)/.test(html) && /function pintarLeyendaSegmentos/.test(html) && /\.seg-ley\.pendiente/.test(html));
   });
 };

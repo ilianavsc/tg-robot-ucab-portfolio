@@ -431,6 +431,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
   font-family: var(--font-mono); font-size: 10.5px; color: var(--tg-dark-text); font-variant-numeric: tabular-nums;
 }
 .seg-leyenda b { font-weight: 700; }
+.seg-leyenda .seg-ley.pendiente { opacity: 0.38; }
+.seg-leyenda .seg-ley.pendiente .seg-sw { background: var(--s2-muted); }
+.seg-leyenda .seg-ley.calibrado b, .seg-leyenda .seg-ley.en_curso b { color: #fff; }
 .lineal-vista-bar {
   position: absolute; top: 26px; left: 10px; z-index: 3; display: inline-flex; background: rgba(11, 18, 32, 0.92);
   border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 8px; overflow: hidden;
@@ -1368,8 +1371,21 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     var L = sim.L, pcs = SE.puntosControl(L);
     $("ref-pcs").textContent = pcs.map(function (p) { return p.id + " " + fmt(p.posicionM, 2); }).join(" · ") + " m (tercios de la ruta)";
     if (modoLinealActivo()) { pintarLeyendaLineal(); return; }
-    $("seg-leyenda").innerHTML = SE.segmentos(L).map(function (sg, i) {
-      return '<span><i class="seg-sw s' + (i + 1) + '" aria-hidden="true"></i><b>' + sg.id + "</b> " + sg.nombre + " · " + fmt(sg.desdeM, 2) + "–" + fmt(sg.hastaM, 2) + " m</span>";
+    claveLeyenda = "";
+    pintarLeyendaSegmentos();
+  }
+  /* Leyenda S1–S3. En Calibración (3–5) refleja el estado de cada segmento: ✔ calibrado, ● en curso, pendiente atenuado */
+  var claveLeyenda = "";
+  function pintarLeyendaSegmentos() {
+    if (!sim || modoLinealActivo()) return;
+    var calib = faseActual === 3 ? CM.estadoCalibSegmentos(CM_EST) : null;
+    var clave = tr.id + "|" + sim.L + "|" + faseActual + "|" + (calib ? calib.map(function (x) { return x.estado; }).join(",") : "");
+    if (clave === claveLeyenda) return;
+    claveLeyenda = clave;
+    var marca = { calibrado: " ✔", en_curso: " ●", pendiente: "" };
+    $("seg-leyenda").innerHTML = SE.segmentos(sim.L).map(function (sg, i) {
+      var st = calib ? calib[i].estado : "";
+      return '<span class="seg-ley' + (st ? " " + st : "") + '"' + (st ? ' data-calib="' + st + '"' : "") + '><i class="seg-sw s' + (i + 1) + '" aria-hidden="true"></i><b>' + sg.id + "</b> " + sg.nombre + " · " + fmt(sg.desdeM, 2) + "–" + fmt(sg.hastaM, 2) + " m" + (st ? marca[st] : "") + "</span>";
     }).join("");
   }
   function pintarLeyendaLineal() {
@@ -1947,6 +1963,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     $("overlay-apagado").hidden = encendidoSim;
     $("velocimetro").hidden = !encendidoSim;
     $("seg-leyenda").hidden = !encendidoSim || faseActual < 2;
+    if (encendidoSim && faseActual >= 2) pintarLeyendaSegmentos();
     Array.prototype.forEach.call(document.querySelectorAll(".fase-op, .pista-op"), function (b) {
       b.disabled = !encendidoSim;
     });
@@ -2104,11 +2121,14 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       c.restore();
     }
 
-    /* Puntos discretos (uno por muestra de 2 s): sin línea que los una */
+    /* Puntos discretos (uno por muestra de 2 s): sin línea que los una.
+       Calibración (3–5): un punto toma el color de su segmento solo si ese segmento ya está calibrado o en curso */
+    var calibSeg = {};
+    if (faseActual === 3) CM.estadoCalibSegmentos(CM_EST).forEach(function (x) { calibSeg[x.id] = x.estado; });
     for (i = 0; i < ms.length; i++) {
       var m = ms[i], x = VX(m.x), y = VY(m.y), ult = i === ms.length - 1;
       if (linAct && CM_EST.lineal.vista !== "ambos" && m.sentido !== CM_EST.lineal.vista) continue;
-      c.fillStyle = linAct && m.seg ? (COL_LIN[m.seg] || PAL.acento) : (fase2 && m.seg ? COL_SEG[m.seg] : (m.final ? PAL.ok : PAL.acento));
+      c.fillStyle = linAct && m.seg ? (COL_LIN[m.seg] || PAL.acento) : (fase2 && m.seg ? (faseActual === 3 && calibSeg[m.seg] === "pendiente" ? PAL.muted : COL_SEG[m.seg]) : (m.final ? PAL.ok : PAL.acento));
       c.strokeStyle = PAL.fondo; c.lineWidth = 2;
       c.beginPath(); c.arc(x, y, ult ? 6 : 4.5, 0, 7); c.fill(); c.stroke();
       if (ult && reg.activo) {
@@ -2163,7 +2183,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       c.restore();
     }
 
-    /* Trazo base: en Escaneo 2 es neutro tenue; en Calibración (3–5) toda la pista empieza en línea punteada */
+    /* Trazo base: en Escaneo 2 es neutro tenue; en Calibración (3–5) toda la pista es punteado gris neutro (sin colores)
+       y cada viaje colorea solo su segmento (3/5 → S1, 4/5 → S2, 5/5 → S3) */
     trazoSeg(0, L, "rgba(148,163,184,0.28)", 3.5, 1, faseActual === 3);
 
     estilos.forEach(function (sg) {
@@ -2183,7 +2204,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     SE.puntosControl(L).forEach(function (pc, i) {
       var p = tr.puntoEn(pc.posicionM), x = VX(p.x), y = VY(p.y), ang = tr.rumboPistaGrados(Math.min(pc.posicionM, L - 0.01)) * Math.PI / 180;
       var esSelPc = faseActual === 4 && CM_EST.seleccionParada.modo === "pc" && CM_EST.seleccionParada.pc === pc.id;
-      c.fillStyle = esSelPc ? PAL.ok : PAL.fondo; c.strokeStyle = esSelPc ? "#fff" : COL_SEG["S" + (i + 1)]; c.lineWidth = esSelPc ? 3 : 2.5;
+      var pcPendiente = faseActual === 3 && estilos[i] && estilos[i].calib === "pendiente"; /* PCk neutro hasta calibrar su segmento */
+      c.fillStyle = esSelPc ? PAL.ok : PAL.fondo; c.strokeStyle = esSelPc ? "#fff" : (pcPendiente ? PAL.muted : COL_SEG["S" + (i + 1)]); c.lineWidth = esSelPc ? 3 : 2.5;
       c.fillRect(x - 7, y - 7, 14, 14); c.strokeRect(x - 7, y - 7, 14, 14);
       var dl = Math.max(22, 0.13 * vista.sc + 10), lx = x + Math.sin(ang) * dl, ly = y + Math.cos(ang) * dl; /* fuera del robot */
       c.fillStyle = PAL.fondo; c.globalAlpha = 0.85; c.fillRect(lx - 16, ly - 8, 32, 16); c.globalAlpha = 1;
