@@ -886,6 +886,10 @@ module.exports = async function (ctx) {
     /* 3. Fijar parada permanente funciona tanto desde PC como desde Segmento */
     CM.simularLoteHasta8(est, 9.0, r1, r2, SE);
     CM.seleccionarPorPC(est, "PC1", 9.0, SE);
+    const usosPc = CM.crearAlmacenUsos();
+    assert.strictEqual(CM.puedeFijarParada(est, usosPc, "B").ok, false, "8/8 viajes sin usos como temporal: bloqueado");
+    for (let k = 0; k < 3; k++) CM.registrarUsoTemporal(usosPc, "B", 3.0);
+    assert.strictEqual(CM.puedeFijarParada(est, usosPc, "B").ok, true, "8/8 viajes + 3/3 usos en PC1");
     const pPc = CM.aplicarParadaDesdeSeleccion(est, "fijada", 9.0, SE);
     assert.ok(pPc && pPc.origen === "pc" && pPc.pc === "PC1" && pPc.sM === 3.0);
     const linPc = CM.confirmarFijarYReescanear(est, 9.0);
@@ -964,6 +968,12 @@ module.exports = async function (ctx) {
       assert.ok(pTemp && Math.abs(pTemp.sM - sEsperado) < 0.05);
       assert.strictEqual(pTemp.tipo, "temporal");
       assert.strictEqual(pTemp.requiereReceptor, false);
+      /* antes de Fijar: 3 usos como parada temporal en ese punto */
+      CM.seleccionarPorS(est, pTemp.sM, 9.0, SE);
+      const usos5 = CM.crearAlmacenUsos();
+      assert.strictEqual(CM.puedeFijarParada(est, usos5, "B").ok, false);
+      for (let k = 0; k < 3; k++) CM.registrarUsoTemporal(usos5, "B", pTemp.sM);
+      assert.strictEqual(CM.puedeFijarParada(est, usos5, "B").ok, true);
 
       /* Botón Fijar -> confirmación de nuevo escaneo lineal -> activa receptor obligatorio */
       const lin = CM.confirmarFijarYReescanear(est, 9.0);
@@ -1153,9 +1163,9 @@ module.exports = async function (ctx) {
     assert.ok(html.includes('id="parada-modo-ayuda"') && html.includes("Ruta completa (sin parada)") && html.includes("Por Punto de Control") && html.includes("Punto libre en segmento"));
     assert.ok(/<div class="ctrl-grupo" id="panel-modo-pc"[\s\S]*?id="lista-pf"[\s\S]*?<\/div>/.test(html), "las PF viven dentro de «Por Punto de Control»");
     assert.ok(/\$\("btn-fijar-parada"\)\.hidden = !tieneSel/.test(html) && /\$\("btn-fijar-permanente"\)\.hidden = !desbloq \|\| !tieneSel/.test(html), "en Ruta completa no hay acciones de punto");
-    assert.ok(/classList\.toggle\("destacado", desbloq && tieneSel/.test(html), "Fijar se resalta al desbloquear con un punto elegido");
+    assert.ok(/classList\.toggle\("destacado", chkFijar\.ok/.test(html), "Fijar se resalta solo con la doble condición cumplida (8/8 viajes y 3/3 usos)");
     assert.ok(/function dibujarParadasPermanentes/.test(html) && /lineTo\(x \+ r, y\)/.test(html), "marcador ◆ propio para las PF");
-    assert.ok((html.match(/crearPFDesdeSeleccion\(\);/g) || []).length === 2, "ambos botones de confirmar Fijar crean la PF");
+    assert.ok((html.match(/if \(!crearPFDesdeSeleccion\(\)\)/g) || []).length === 2, "ambos botones de confirmar Fijar crean la PF (si se cumple la doble condición)");
     assert.ok(/CM\.listaPF\(PF_ALM, tr\.id\)/.test(html), "lista de PF de la pista actual");
   });
 
@@ -1163,7 +1173,8 @@ module.exports = async function (ctx) {
     const L = 9.0, r1 = PE.crear(), r2 = PE.crear(), est = CM.crearEstado(PE, SE, L);
     CM.completarCalibracionCompleta(est, r1, r2, SE, L, "B"); CM.simularLoteHasta8(est, L, r1, r2, SE);
     CM.seleccionarPorS(est, 1.4, L, SE);
-    CM.aplicarParadaDesdeSeleccion(est, "fijada", L, SE);
+    const usosA = CM.crearAlmacenUsos(); for (let k = 0; k < 3; k++) CM.registrarUsoTemporal(usosA, "B", 1.4);
+    assert.ok(CM.fijarParadaPermanente(est, CM.crearAlmacenPF(), usosA, "B", L, SE).pf, "fija tras 8/8 viajes y 3/3 usos");
     const plan = CM.planTramos(1.4, L);
     assert.strictEqual(plan.umbralM, 2.0); assert.strictEqual(CM.C.UMBRAL_TRAMO_MIN_M, 2.0);
     assert.ok(plan.reglaAplicada && plan.ida.directo && !plan.regreso.directo);
@@ -1185,7 +1196,8 @@ module.exports = async function (ctx) {
     const L = 9.0, r1 = PE.crear(), r2 = PE.crear(), est = CM.crearEstado(PE, SE, L);
     CM.completarCalibracionCompleta(est, r1, r2, SE, L, "B"); CM.simularLoteHasta8(est, L, r1, r2, SE);
     CM.seleccionarPorS(est, 7.8, L, SE);
-    CM.aplicarParadaDesdeSeleccion(est, "fijada", L, SE);
+    const usosA = CM.crearAlmacenUsos(); for (let k = 0; k < 3; k++) CM.registrarUsoTemporal(usosA, "B", 7.8);
+    assert.ok(CM.fijarParadaPermanente(est, CM.crearAlmacenPF(), usosA, "B", L, SE).pf, "fija tras 8/8 viajes y 3/3 usos");
     const plan = CM.planTramos(7.8, L);
     assert.ok(plan.reglaAplicada && !plan.ida.directo && plan.regreso.directo);
     assert.strictEqual(plan.regreso.texto, "Retorno directo (1,20 m < 2,0 m) · sin subdivisión");
@@ -1206,7 +1218,8 @@ module.exports = async function (ctx) {
       const r1 = PE.crear(), r2 = PE.crear(), est = CM.crearEstado(PE, SE, L);
       CM.completarCalibracionCompleta(est, r1, r2, SE, L, "B"); CM.simularLoteHasta8(est, L, r1, r2, SE);
       CM.seleccionarPorS(est, d, L, SE);
-      CM.aplicarParadaDesdeSeleccion(est, "fijada", L, SE);
+      const usosA = CM.crearAlmacenUsos(); for (let k = 0; k < 3; k++) CM.registrarUsoTemporal(usosA, "B", d);
+      assert.ok(CM.fijarParadaPermanente(est, CM.crearAlmacenPF(), usosA, "B", L, SE).pf);
       const plan = CM.planTramos(d, L);
       assert.ok(!plan.reglaAplicada && !plan.ida.directo && !plan.regreso.directo, "d = " + d);
       const lin = CM.confirmarFijarYReescanear(est, L);
@@ -1219,5 +1232,69 @@ module.exports = async function (ctx) {
     assert.ok(html.includes("la deriva odométrica es despreciable y no requiere puntos de control intermedios"), "nota técnica");
     assert.ok(/function etiquetaTramoUnico/.test(html) && /"Tramo único · "/.test(html), "etiqueta del tramo en el mapa");
     assert.ok(/avisoTramoUnico && modoLinealActivo\(\)/.test(html), "aviso breve en la barra de estado");
+  });
+
+  await prueba("Paso 4 · 3 usos como temporal: con 8/8 viajes pero < 3 usos en 4,20 m, «Fijar parada permanente» sigue bloqueado", () => {
+    const L = 9.0, r1 = PE.crear(), r2 = PE.crear(), est = CM.crearEstado(PE, SE, L);
+    const usos = CM.crearAlmacenUsos(), pfs = CM.crearAlmacenPF();
+    CM.completarCalibracionCompleta(est, r1, r2, SE, L, "B");
+    assert.strictEqual(CM.C.USOS_TEMPORAL_MIN, 3);
+    CM.seleccionarPorS(est, 4.2, L, SE);
+    CM.aplicarParadaDesdeSeleccion(est, "temporal", L, SE);
+    /* sin 8/8: el motivo nombra ambas condiciones */
+    let chk = CM.puedeFijarParada(est, usos, "B");
+    assert.ok(!chk.ok && !chk.viajesOk && chk.usos === 0);
+    assert.strictEqual(chk.motivo, "Viajes verificados 0/8 · Usos como temporal en 4,20 m: 0/3 · requiere mínimo 3 usos");
+    CM.simularLoteHasta8(est, L, r1, r2, SE); /* el lote general no suma usos a ningún punto */
+    assert.strictEqual(CM.usosTemporales(usos, "B", 4.2), 0);
+    CM.registrarUsoTemporal(usos, "B", 4.2);
+    chk = CM.puedeFijarParada(est, usos, "B");
+    assert.ok(chk.viajesOk && !chk.usosOk && !chk.ok);
+    assert.strictEqual(chk.motivo, "Faltan 2 usos como parada temporal en este punto (1/3)");
+    CM.registrarUsoTemporal(usos, "B", 4.24); /* 4,24 m redondea a 4,2 m: mismo punto */
+    assert.strictEqual(CM.usosTemporales(usos, "B", 4.2), 2);
+    assert.strictEqual(CM.puedeFijarParada(est, usos, "B").motivo, "Falta 1 uso como parada temporal en este punto (2/3)");
+    const res = CM.fijarParadaPermanente(est, pfs, usos, "B", L, SE);
+    assert.strictEqual(res.pf, null, "no crea PF1 con 2/3 usos");
+    assert.strictEqual(CM.listaPF(pfs, "B").length, 0);
+  });
+
+  await prueba("Paso 4 · 3 usos como temporal: al completar 3 usos en 4,20 m (con 8/8) se desbloquea y crea PF1", () => {
+    const L = 9.0, r1 = PE.crear(), r2 = PE.crear(), est = CM.crearEstado(PE, SE, L);
+    const usos = CM.crearAlmacenUsos(), pfs = CM.crearAlmacenPF();
+    CM.completarCalibracionCompleta(est, r1, r2, SE, L, "B"); CM.simularLoteHasta8(est, L, r1, r2, SE);
+    CM.seleccionarPorS(est, 4.2, L, SE);
+    for (let k = 1; k <= 3; k++) assert.strictEqual(CM.registrarUsoTemporal(usos, "B", 4.2), k);
+    const chk = CM.puedeFijarParada(est, usos, "B");
+    assert.ok(chk.ok && chk.usos === 3 && chk.motivo === "");
+    const res = CM.fijarParadaPermanente(est, pfs, usos, "B", L, SE);
+    assert.ok(res.pf && res.pf.id === "PF1" && res.pf.sM === 4.2);
+    assert.deepStrictEqual([est.paradaProgramada.pf, est.paradaProgramada.tipo], ["PF1", "fijada"]);
+    /* los usos son por pista: 3 usos en 4,2 m de la B no habilitan 4,2 m en la A */
+    assert.strictEqual(CM.usosTemporales(usos, "A", 4.2), 0);
+  });
+
+  await prueba("Paso 4 · 3 usos como temporal: un punto nuevo (1,40 m) arranca en 0/3 y sigue bloqueado hasta sumar sus 3 usos", () => {
+    const L = 9.0, r1 = PE.crear(), r2 = PE.crear(), est = CM.crearEstado(PE, SE, L);
+    const usos = CM.crearAlmacenUsos(), pfs = CM.crearAlmacenPF();
+    CM.completarCalibracionCompleta(est, r1, r2, SE, L, "B"); CM.simularLoteHasta8(est, L, r1, r2, SE);
+    for (let k = 0; k < 3; k++) CM.registrarUsoTemporal(usos, "B", 4.2);
+    CM.seleccionarPorS(est, 4.2, L, SE);
+    assert.strictEqual(CM.puedeFijarParada(est, usos, "B").ok, true);
+    CM.seleccionarPorS(est, 1.4, L, SE); /* cambio de punto */
+    let chk = CM.puedeFijarParada(est, usos, "B");
+    assert.ok(!chk.ok && chk.usos === 0 && chk.faltanUsos === 3);
+    assert.strictEqual(chk.motivo, "Faltan 3 usos como parada temporal en este punto (0/3)");
+    for (let k = 0; k < 2; k++) CM.registrarUsoTemporal(usos, "B", 1.4);
+    assert.strictEqual(CM.puedeFijarParada(est, usos, "B").ok, false, "2/3 en 1,40 m");
+    CM.registrarUsoTemporal(usos, "B", 1.4);
+    assert.strictEqual(CM.puedeFijarParada(est, usos, "B").ok, true, "3/3 en 1,40 m");
+    const pf = CM.fijarParadaPermanente(est, pfs, usos, "B", L, SE).pf;
+    assert.strictEqual(pf.id, "PF1"); assert.strictEqual(pf.sM, 1.4);
+    /* la página cuenta usos al llegar a la parada temporal y con «+1 viaje»; Fijar pasa por la doble condición */
+    const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+    assert.ok((html.match(/sumarUsoTemporalActivo\(\);/g) || []).length === 2, "uso al llegar a la parada temporal y con +1 viaje");
+    assert.ok(/CM\.puedeFijarParada\(CM_EST, USOS_ALM, tr\.id\)\.ok/.test(html) && /CM\.fijarParadaPermanente\(CM_EST, PF_ALM, USOS_ALM, tr\.id/.test(html));
+    assert.ok(html.includes('id="usos-temporal-txt"') && /\$\("btn-fijar-permanente"\)\.disabled = !chkFijar\.ok/.test(html));
   });
 };

@@ -722,6 +722,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
           <div>
             <span id="seleccion-actual-txt">Selección actual: <strong>Ruta completa · sin parada</strong></span>
             <span class="parada-lock" id="parada-estado-txt" style="display:block;margin-top:2px">🔒 Fijar parada permanente disponible tras 8 viajes verificados (0/8)</span>
+            <span class="parada-lock" id="usos-temporal-txt" style="display:block;margin-top:2px" hidden>Usos como temporal en este punto: 0/3</span>
           </div>
           <div class="ctrl-grupo">
             <button type="button" class="ctrl-btn" id="btn-fijar-parada" title="Usa esta selección para un viaje puntual sin re-escaneo ni confirmación del receptor" disabled>📍 Usar como parada temporal</button>
@@ -988,6 +989,13 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
   var CM_EST = CM.crearEstado(PE, SE, 9.0);
   /* Paradas permanentes PF1, PF2… creadas al Fijar (tras 8 viajes); separadas por pista y fuera del reinicio de calibración */
   var PF_ALM = CM.crearAlmacenPF(), clavePF = "";
+  /* Usos de cada punto como parada temporal (por pista, s redondeada a 0,1 m): se exigen 3 antes de fijarlo */
+  var USOS_ALM = CM.crearAlmacenUsos();
+  function sumarUsoTemporalActivo() {
+    var pp = CM_EST.paradaProgramada;
+    if (pp && pp.activa && pp.tipo === "temporal") return CM.registrarUsoTemporal(USOS_ALM, tr.id, pp.sM);
+    return 0;
+  }
   var avisoTramoUnico = ""; /* aviso breve tras fijar si un tramo quedó directo (< 2,0 m); se borra al enviar el siguiente viaje */
   function anunciarTramos() {
     var lin = CM_EST.lineal, plan = lin && lin.plan;
@@ -1130,6 +1138,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
           if (CM_EST.paradaProgramada && CM_EST.paradaProgramada.activa && !CM_EST.paradaCumplidaEnViaje && sim.s >= CM_EST.paradaProgramada.sM - CM.C.PARADA_TOLERANCIA_M) {
             CM_EST.enParadaProgramada = true;
             CM_EST.paradaCumplidaEnViaje = true;
+            sumarUsoTemporalActivo(); /* llegó a la parada temporal activa: +1 uso de ese punto */
             CM.registrarEvento(CM_EST, "PARADA_PROGRAMADA", CM_EST.paradaProgramada.seg, sim.s, "Robot detenido en " + CM_EST.paradaProgramada.etiqueta);
             detener();
             refrescarDom(true);
@@ -1372,10 +1381,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
   }
   /* Crea (o reutiliza) la PF en el punto seleccionado y la deja como selección actual */
   function crearPFDesdeSeleccion() {
-    var sel = CM_EST.seleccionParada;
-    if (!sel || sel.modo === "ninguna" || sel.sM === null) return null;
-    var pf = CM.crearParadaPermanente(PF_ALM, tr.id, sel.sM, sim.L, SE);
-    CM.seleccionarPorPF(CM_EST, PF_ALM, tr.id, pf.id);
+    var res = CM.fijarParadaPermanente(CM_EST, PF_ALM, USOS_ALM, tr.id, sim.L, SE); /* exige 8/8 viajes y 3/3 usos */
+    if (!res.pf) return null;
+    var pf = res.pf;
     CM.registrarEvento(CM_EST, "PARADA_PERMANENTE_CREADA", pf.seg, pf.sM, pf.etiqueta + " creada en el gemelo digital (Pista " + tr.id + ")");
     return pf;
   }
@@ -1553,6 +1561,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     });
     $("btn-mvp-mas1").addEventListener("click", function () {
       if (!sim || !CM_EST.calibrada) return;
+      sumarUsoTemporalActivo(); /* sin parada temporal activa no suma usos a ningún punto */
       CM.completarViajeOperativo(CM_EST, CM_EST.paradaProgramada ? CM_EST.paradaProgramada.etiqueta : "Ruta completa", sim.L, FS.registros[1], FS.registros[2], SE);
       refrescarDom(true);
     });
@@ -1578,7 +1587,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       refrescarDom(true);
     });
     $("btn-fijar-permanente").addEventListener("click", function () {
-      if (!sim || !CM.paradaDesbloqueada(CM_EST) || CM_EST.seleccionParada.modo === "ninguna") return;
+      if (!sim || !CM.puedeFijarParada(CM_EST, USOS_ALM, tr.id).ok) return; /* 8/8 viajes y 3/3 usos como temporal */
       abrirModalFijar(true);
     });
     $("btn-fijar-cerrar").addEventListener("click", function () { abrirModalFijar(false); });
@@ -1588,8 +1597,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       if (!sim) return;
       abrirModalFijar(false);
       detener();
-      crearPFDesdeSeleccion();
-      CM.aplicarParadaDesdeSeleccion(CM_EST, "fijada", sim.L, SE);
+      if (!crearPFDesdeSeleccion()) { refrescarDom(true); return; }
       var lin = CM.confirmarFijarYReescanear(CM_EST, sim.L);
       if (!lin) return;
       anunciarTramos();
@@ -1607,8 +1615,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       if (!sim) return;
       abrirModalFijar(false);
       detener();
-      crearPFDesdeSeleccion();
-      CM.aplicarParadaDesdeSeleccion(CM_EST, "fijada", sim.L, SE);
+      if (!crearPFDesdeSeleccion()) { refrescarDom(true); return; }
       CM.completarReescaneoLinealRapido(CM_EST, tr, sim.L);
       anunciarTramos();
       S.nuevoViaje(sim, 1);
@@ -2022,6 +2029,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     $("btn-mvp-lote8").disabled = !CM_EST.calibrada || CM.paradaDesbloqueada(CM_EST);
 
     var desbloq = CM.paradaDesbloqueada(CM_EST), tieneSel = modoSel !== "ninguna";
+    var chkFijar = CM.puedeFijarParada(CM_EST, USOS_ALM, tr.id), META_USOS = CM.C.USOS_TEMPORAL_MIN;
+    var esPF = Boolean(selP.pf); /* una PF ya es permanente: no aplica el conteo de usos */
     $("seleccion-actual-txt").innerHTML = "Selección actual: <strong>" + selP.etiqueta + "</strong>";
     $("parada-estado-txt").className = "parada-lock" + (desbloq ? " ok" : "");
     if (!desbloq) {
@@ -2031,15 +2040,29 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     } else if (CM_EST.paradaProgramada) {
       $("parada-estado-txt").textContent = "📍 " + CM_EST.paradaProgramada.etiqueta + " (Temporal · sin re-escaneo ni confirmación del receptor)";
     } else {
-      $("parada-estado-txt").textContent = tieneSel
-        ? "🔓 8/8 viajes verificados · pulsa 📌 Fijar parada permanente para crear un punto permanente (PF) en " + selP.etiqueta
-        : "🔓 Fijar parada permanente desbloqueado (" + CM_EST.viajesOperativos + "/8) · elige PC o Segmento (o clic en el mapa)";
+      $("parada-estado-txt").textContent = !tieneSel
+        ? "🔓 8/8 viajes verificados · elige PC o Segmento (o clic en el mapa) y úsalo 3 veces como parada temporal para poder fijarlo"
+        : (chkFijar.ok
+          ? "🔓 8/8 viajes y " + chkFijar.usos + "/" + META_USOS + " usos como temporal · pulsa 📌 Fijar parada permanente para crear un punto permanente (PF) en " + selP.etiqueta
+          : "🔒 " + chkFijar.motivo);
+    }
+    var usosEl = $("usos-temporal-txt");
+    usosEl.hidden = !tieneSel || esPF;
+    if (tieneSel && !esPF) {
+      usosEl.textContent = chkFijar.usosOk
+        ? "✔ Usos como temporal en " + fmt(selP.sM, 2) + " m: " + Math.min(chkFijar.usos, META_USOS) + "/" + META_USOS
+        : (chkFijar.viajesOk
+          ? "⏳ " + chkFijar.motivo + " · envía el robot con «📍 Usar como parada temporal» activa o usa +1 viaje"
+          : "⏳ Usos como temporal en " + fmt(selP.sM, 2) + " m: " + chkFijar.usos + "/" + META_USOS + " · requiere mínimo " + META_USOS + " usos");
+      usosEl.className = "parada-lock" + (chkFijar.usosOk ? " ok" : "");
     }
     $("btn-fijar-parada").disabled = !tieneSel;
     $("btn-fijar-parada").hidden = !tieneSel; /* Ruta completa: sin selector de punto ni acciones de parada */
-    $("btn-fijar-permanente").hidden = !desbloq || !tieneSel;
-    $("btn-fijar-permanente").disabled = !(desbloq && tieneSel);
-    $("btn-fijar-permanente").classList.toggle("destacado", desbloq && tieneSel && !(CM_EST.paradaProgramada && CM_EST.paradaProgramada.tipo === "fijada"));
+    $("btn-fijar-permanente").hidden = !desbloq || !tieneSel || esPF;
+    $("btn-fijar-permanente").disabled = !chkFijar.ok;
+    $("btn-fijar-permanente").textContent = chkFijar.ok ? "📌 Fijar parada permanente" : "🔒 Fijar parada permanente · " + Math.min(chkFijar.usos, META_USOS) + "/" + META_USOS + " usos";
+    $("btn-fijar-permanente").title = chkFijar.ok ? "Crea un punto permanente (PF) en " + selP.etiqueta : chkFijar.motivo;
+    $("btn-fijar-permanente").classList.toggle("destacado", chkFijar.ok && !(CM_EST.paradaProgramada && CM_EST.paradaProgramada.tipo === "fijada"));
     $("btn-quitar-parada").hidden = !(CM_EST.paradaProgramada || tieneSel);
     var linAct = modoLinealActivo();
     $("btn-salir-lineal").hidden = !linAct;
@@ -2442,6 +2465,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     get encendido() { return encendidoSim; },
     get calib() { return CM_EST; },
     get paradasPF() { return CM.listaPF(PF_ALM, tr ? tr.id : "B"); },
+    get usos() { return USOS_ALM; },
     registros: FS.registros,
     get corriendo() { return corriendo; },
     get modalAbierto() { return modalAbierto; },

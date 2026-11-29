@@ -36,6 +36,7 @@
     TOLERANCIA_PARED_CM: 12,
     UMBRAL_CRITICO_CM: 20,
     UMBRAL_PRECAUCION_CM: 50,
+    USOS_TEMPORAL_MIN: 3, /* usos como parada temporal en un punto antes de poder fijarlo como permanente */
     UMBRAL_TRAMO_MIN_M: 2.0, /* tramo de ida o regreso < 2,0 m: 1 solo segmento directo, sin PC intermedios */
     PARADA_TOLERANCIA_M: 0.005 /* el robot se detiene en el punto: avanza ≤ 8 mm por paso de 20 ms a 0,41 m/s */
   });
@@ -390,6 +391,46 @@
     if (!pf) return null;
     est.seleccionParada = { modo: "pc", pc: pf.id, pf: pf.id, seg: null, pct: null, sM: pf.sM, etiqueta: pf.etiqueta };
     return est.seleccionParada;
+  }
+
+  /* ---- Usos como parada temporal (por pista y punto redondeado a 0,1 m) ----
+   * Un uso = un viaje que llega a esa parada temporal activa, o «+1 viaje» con ella activa (atajo de demo).
+   * Vive fuera del estado de calibración, igual que las PF, para no mezclar pistas. */
+  function crearAlmacenUsos() { return { A: {}, B: {} }; }
+  function claveUso(sM) { return (Math.round(Number(sM) * 10) / 10).toFixed(1); }
+  function usosTemporales(alm, pistaId, sM) {
+    if (!alm || sM === null || sM === undefined) return 0;
+    var t = alm[pistaId];
+    return t ? (t[claveUso(sM)] || 0) : 0;
+  }
+  function registrarUsoTemporal(alm, pistaId, sM) {
+    if (!alm || sM === null || sM === undefined) return 0;
+    if (!alm[pistaId]) alm[pistaId] = {};
+    var k = claveUso(sM);
+    alm[pistaId][k] = (alm[pistaId][k] || 0) + 1;
+    return alm[pistaId][k];
+  }
+  /* Doble condición para Fijar parada permanente en el punto seleccionado: 8/8 viajes Y 3/3 usos como temporal */
+  function puedeFijarParada(est, almUsos, pistaId) {
+    var sel = est && est.seleccionParada, hay = Boolean(sel && sel.modo !== "ninguna" && sel.sM !== null);
+    var usos = hay ? usosTemporales(almUsos, pistaId, sel.sM) : 0;
+    var viajesOk = paradaDesbloqueada(est), usosOk = usos >= C.USOS_TEMPORAL_MIN;
+    var sTxt = hay ? (Math.round(sel.sM * 100) / 100).toFixed(2).replace(".", ",") : "";
+    var motivo;
+    if (!hay) motivo = "Elige un punto (PC, segmento o clic en el mapa)";
+    else if (!viajesOk) motivo = "Viajes verificados " + (est ? est.viajesOperativos : 0) + "/" + C.META_VIAJES_PARADA + " · Usos como temporal en " + sTxt + " m: " + Math.min(usos, C.USOS_TEMPORAL_MIN) + "/" + C.USOS_TEMPORAL_MIN + " · requiere mínimo " + C.USOS_TEMPORAL_MIN + " usos";
+    else if (!usosOk) motivo = (C.USOS_TEMPORAL_MIN - usos === 1 ? "Falta 1 uso" : "Faltan " + (C.USOS_TEMPORAL_MIN - usos) + " usos") + " como parada temporal en este punto (" + usos + "/" + C.USOS_TEMPORAL_MIN + ")";
+    else motivo = "";
+    return { ok: hay && viajesOk && usosOk, hayPunto: hay, viajesOk: viajesOk, usos: usos, usosOk: usosOk, faltanUsos: Math.max(0, C.USOS_TEMPORAL_MIN - usos), sM: hay ? sel.sM : null, motivo: motivo };
+  }
+  /* Camino oficial de «Fijar parada permanente»: valida la doble condición, crea la PF y la deja aplicada como fijada */
+  function fijarParadaPermanente(est, almPF, almUsos, pistaId, largoM, SE) {
+    var chk = puedeFijarParada(est, almUsos, pistaId);
+    if (!chk.ok) return { pf: null, motivo: chk.motivo };
+    var pf = crearParadaPermanente(almPF, pistaId, chk.sM, largoM, SE);
+    seleccionarPorPF(est, almPF, pistaId, pf.id);
+    aplicarParadaDesdeSeleccion(est, "fijada", largoM, SE);
+    return { pf: pf, motivo: "" };
   }
 
   function paradaDesbloqueada(est) {
@@ -935,6 +976,11 @@
     crearParadaPermanente: crearParadaPermanente,
     eliminarParadaPermanente: eliminarParadaPermanente,
     seleccionarPorPF: seleccionarPorPF,
+    crearAlmacenUsos: crearAlmacenUsos,
+    usosTemporales: usosTemporales,
+    registrarUsoTemporal: registrarUsoTemporal,
+    puedeFijarParada: puedeFijarParada,
+    fijarParadaPermanente: fijarParadaPermanente,
     estadoCalibSegmentos: estadoCalibSegmentos,
     progresoColorSegmentos: progresoColorSegmentos,
     seleccionarModoRutaCompleta: seleccionarModoRutaCompleta,
