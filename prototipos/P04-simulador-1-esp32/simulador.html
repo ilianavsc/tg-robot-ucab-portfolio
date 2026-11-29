@@ -1718,15 +1718,24 @@ dialog.menu-inicio::backdrop {
     display: none
   }
 
-  .btn {
-    min-height: 36px;
-    padding: 5px 9px;
+  /* targets táctiles ≥ 44×44 px (WCAG 2.5.5 / HIG) con padding compacto para que la barra y el dock sigan cabiendo */
+  .btn,
+  .btn.chico {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 4px 9px;
     font-size: 12.5px
   }
 
   .grupo .btn {
-    min-height: 34px;
+    min-height: 44px;
+    min-width: 44px;
     padding: 4px 8px
+  }
+
+  .btn-accion-perfil {
+    min-height: 44px;
+    padding: 6px 8px
   }
 
   .solo-ancho {
@@ -1741,10 +1750,10 @@ dialog.menu-inicio::backdrop {
   }
 
   .dpad {
-    grid-template-columns: repeat(3, 40px);
-    grid-template-rows: repeat(3, 40px);
-    gap: 4px;
-    padding: 4px
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: repeat(3, 44px);
+    gap: 3px;
+    padding: 3px
   }
 
   .dp {
@@ -1800,8 +1809,9 @@ dialog.menu-inicio::backdrop {
 
 @media (max-width:399px) {
   .dpad {
-    grid-template-columns: repeat(3, 36px);
-    grid-template-rows: repeat(3, 36px)
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: repeat(3, 44px);
+    gap: 2px
   }
 
   .dp {

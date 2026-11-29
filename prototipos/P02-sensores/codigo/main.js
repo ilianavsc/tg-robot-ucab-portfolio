@@ -1032,12 +1032,48 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
       badgeH.className = 'hw-badge ' + (zR === 'critica' ? 'peligro' : 'aviso');
     }
   }
-  window.setInterval(() => {
+  // barrido del radar: sólo corre con la pestaña visible y el lienzo en pantalla (ahorra CPU/batería)
+  let radarTimer = null;
+  let radarEnVista = true;
+  const pasoRadar = () => {
     radarSweep += radarDir * 0.05;
     if (radarSweep > 0.44) { radarSweep = 0.44; radarDir = -1; }
     if (radarSweep < -0.44) { radarSweep = -0.44; radarDir = 1; }
     dibujarRadarDual();
-  }, 80);
+  };
+  const iniciarRadar = () => {
+    if (radarTimer !== null || document.hidden || !radarEnVista) return;
+    radarTimer = window.setInterval(pasoRadar, 80);
+  };
+  const pausarRadar = () => {
+    if (radarTimer === null) return;
+    window.clearInterval(radarTimer);
+    radarTimer = null;
+  };
+  const alCambiarVisibilidadRadar = () => {
+    if (document.hidden) pausarRadar();
+    else iniciarRadar();
+  };
+  document.addEventListener('visibilitychange', alCambiarVisibilidadRadar);
+  let radarObservador = null;
+  const lienzoRadar = $('#hw-canvas-radar-dual');
+  if (lienzoRadar && 'IntersectionObserver' in window) {
+    radarObservador = new IntersectionObserver((entradas) => {
+      radarEnVista = entradas.some((e) => e.isIntersecting);
+      if (radarEnVista) iniciarRadar();
+      else pausarRadar();
+    });
+    radarObservador.observe(lienzoRadar);
+  }
+  const destruirRadar = () => {
+    pausarRadar();
+    document.removeEventListener('visibilitychange', alCambiarVisibilidadRadar);
+    if (radarObservador) { radarObservador.disconnect(); radarObservador = null; }
+  };
+  addEventListener('pagehide', (ev) => { if (!ev.persisted) destruirRadar(); });
+  // inspección/QA: estado del bucle del radar sin exponer el temporizador
+  window.P02Radar = { activo: () => radarTimer !== null, pausar: pausarRadar, reanudar: iniciarRadar, destruir: destruirRadar };
+  iniciarRadar();
   // el robot 3D refleja la IMU (pitch/roll), el impacto y el obstáculo inyectado
   const DEG = Math.PI / 180;
   const aplicaPose = (dt) => {

@@ -176,9 +176,16 @@
     markedPromesa = new Promise(function (resolve, reject) {
       var s = document.createElement("script");
       s.src = "https://cdn.jsdelivr.net/npm/marked/marked.min.js";
-      s.onload = function () { resolve(window.marked); };
-      s.onerror = function () { reject(new Error("No se pudo cargar marked.js")); };
+      s.onload = function () {
+        if (window.marked) resolve(window.marked);
+        else { s.remove(); reject(new Error("marked.js cargó pero no quedó disponible")); }
+      };
+      s.onerror = function () { s.remove(); reject(new Error("No se pudo cargar marked.js")); };
       document.head.appendChild(s);
+    }).catch(function (err) {
+      // fallo de CDN: no se cachea la promesa rechazada, así el próximo documento reintenta
+      markedPromesa = null;
+      throw err;
     });
     return markedPromesa;
   }
@@ -224,7 +231,15 @@
     return null;
   }
 
+  // cada apertura invalida la anterior: se aborta su fetch y se descarta su respuesta si llega tarde
+  var mdPeticionId = 0;
+  var mdControlador = null;
   function abrirModalMd(ruta, titulo) {
+    var miId = ++mdPeticionId;
+    if (mdControlador) mdControlador.abort();
+    var controlador = typeof AbortController === "function" ? new AbortController() : null;
+    mdControlador = controlador;
+    var vigente = function () { return miId === mdPeticionId; };
     var dlg = obtenerModal();
     var etiqueta = document.getElementById("modal-md-ruta");
     var cuerpo = document.getElementById("modal-md-cuerpo");
@@ -237,11 +252,12 @@
 
     Promise.all([
       asegurarMarked(),
-      fetch(ruta).then(function (r) {
+      fetch(ruta, controlador ? { signal: controlador.signal } : undefined).then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.text();
       })
     ]).then(function (res) {
+      if (!vigente()) return;
       var markedLib = res[0];
       var textoMd = res[1];
       var htmlRender = markedLib.parse ? markedLib.parse(textoMd) : markedLib(textoMd);
@@ -260,7 +276,10 @@
         });
       }
       cuerpo.scrollTop = 0;
+    }).finally(function () {
+      if (mdControlador === controlador) mdControlador = null;
     }).catch(function (err) {
+      if (!vigente() || (err && err.name === "AbortError")) return;
       cuerpo.innerHTML = '<div class="aviso-grande"><p><b>No se pudo cargar el documento:</b> ' + ruta + '</p><p class="suave">' + err.message + '</p></div>';
     });
   }
