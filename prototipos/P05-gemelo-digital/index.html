@@ -376,6 +376,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
 }
 .ctrl-fase[hidden] { display: none !important; }
 .ctrl-grupo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ctrl-grupo[hidden], .ctrl-fase [hidden] { display: none !important; } /* solo se ven los controles del modo elegido */
 .ctrl-btn {
   min-height: 36px; padding: 5px 10px; border-radius: 8px; border: 1.5px solid #475569;
   background: var(--s2-bg); color: var(--s2-txt); font-family: var(--font-mono); font-size: 11.5px; font-weight: 700;
@@ -396,6 +397,17 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
   padding-top: 8px; border-top: 1px solid rgba(51, 65, 85, 0.65);
 }
 .parada-lock { font-size: 11px; color: var(--tg-dark-warning); }
+.parada-ayuda { width: 100%; margin: 0; font-family: var(--font-mono); font-size: 11px; color: var(--s2-muted); }
+.parada-ayuda b { color: var(--tg-dark-text-strong); }
+.lista-pf { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lista-pf[hidden] { display: none; }
+.pf-item { display: inline-flex; align-items: stretch; }
+.pf-item .ctrl-btn { border-color: var(--tg-dark-alarm); color: #E9D5FF; }
+.pf-item .pf-sel { border-radius: 8px 0 0 8px; }
+.pf-item .pf-sel::before { content: "◆"; color: var(--tg-dark-alarm); margin-right: 5px; }
+.pf-item .pf-del { border-radius: 0 8px 8px 0; border-left: none; padding: 5px 8px; color: var(--tg-dark-danger); }
+.pf-item .pf-sel[aria-pressed="true"] { background: rgba(167, 139, 250, 0.24); color: #fff; }
+.ctrl-btn.destacado { border-color: var(--tg-dark-ok); background: rgba(52, 211, 153, 0.18); color: #fff; box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22); }
 .parada-lock.ok { color: var(--tg-dark-ok); }
 .parada-slider { width: 120px; accent-color: var(--s2-prim); cursor: pointer; }
 .sel-resumen {
@@ -676,7 +688,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
         <span>Parada:</span>
         <button type="button" class="ctrl-btn sel" data-modo-parada="ninguna" aria-pressed="true">Ruta completa (sin parada)</button>
         <button type="button" class="ctrl-btn" data-modo-parada="pc" aria-pressed="false">Por Punto de Control</button>
-        <button type="button" class="ctrl-btn" data-modo-parada="segmento" aria-pressed="false">Por Segmento (punto libre)</button>
+        <button type="button" class="ctrl-btn" data-modo-parada="segmento" aria-pressed="false">Punto libre en segmento</button>
+        <p class="parada-ayuda" id="parada-modo-ayuda" aria-live="polite">Modo activo: <b>Ruta completa (sin parada)</b> · el robot recorre toda la ruta. También puedes tocar la ruta en el mapa para elegir un punto.</p>
       </div>
       <div class="ctrl-grupo">
         <span class="seg-pill" id="mvp-viajes-badge">Viajes verificados: 0/8</span>
@@ -689,6 +702,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
           <button type="button" class="ctrl-btn" data-sel-pc="PC1" aria-pressed="false">PC1</button>
           <button type="button" class="ctrl-btn" data-sel-pc="PC2" aria-pressed="false">PC2</button>
           <button type="button" class="ctrl-btn" data-sel-pc="PC3" aria-pressed="false">PC3</button>
+          <span class="lista-pf" id="lista-pf" hidden aria-label="Paradas permanentes creadas en esta pista"></span>
         </div>
         <div class="ctrl-grupo" id="panel-modo-seg" hidden role="group" aria-label="Elegir parada libre por Segmento">
           <span>Segmento:</span>
@@ -967,6 +981,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
   var FS = SE.crearEstado(PE);
   var faseActual = 1;
   var CM_EST = CM.crearEstado(PE, SE, 9.0);
+  /* Paradas permanentes PF1, PF2… creadas al Fijar (tras 8 viajes); separadas por pista y fuera del reinicio de calibración */
+  var PF_ALM = CM.crearAlmacenPF(), clavePF = "";
   var reg = FS.registros[1];
   var CFG = {
     1: SE.configFase(1, window.TG_ROBOT, PE),
@@ -1035,7 +1051,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     });
     ajustarVista();
     pintarReferenciasFase2();
-    actualizarEtiquetaParadaSlider();
+    actualizarEtiquetaParadaSlider(); /* solo inicializa el texto del deslizador… */
+    CM.quitarParada(CM_EST);          /* …la operación arranca en «Ruta completa (sin parada)» */
     avisoEl.className = "listo";
     refrescarDom(true);
   }
@@ -1340,6 +1357,36 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     }
     refrescarDom(true);
   }
+  /* Crea (o reutiliza) la PF en el punto seleccionado y la deja como selección actual */
+  function crearPFDesdeSeleccion() {
+    var sel = CM_EST.seleccionParada;
+    if (!sel || sel.modo === "ninguna" || sel.sM === null) return null;
+    var pf = CM.crearParadaPermanente(PF_ALM, tr.id, sel.sM, sim.L, SE);
+    CM.seleccionarPorPF(CM_EST, PF_ALM, tr.id, pf.id);
+    CM.registrarEvento(CM_EST, "PARADA_PERMANENTE_CREADA", pf.seg, pf.sM, pf.etiqueta + " creada en el gemelo digital (Pista " + tr.id + ")");
+    return pf;
+  }
+  /* Usa una PF como destino del próximo «Enviar robot en ruta» */
+  function usarPF(id) {
+    var pf = CM.listaPF(PF_ALM, tr.id).filter(function (x) { return x.id === id; })[0];
+    if (!pf) return;
+    /* el re-escaneo lineal pertenece a la parada con la que se hizo: con otra PF se vuelve al circuito cerrado */
+    if (modoLinealActivo() && Math.abs((CM_EST.lineal.paradaS || 0) - pf.sM) > 0.05) { CM.salirModoLineal(CM_EST); pintarReferenciasFase2(); filasPintadas = -1; }
+    CM.seleccionarPorPF(CM_EST, PF_ALM, tr.id, id);
+    if (!CM.aplicarParadaDesdeSeleccion(CM_EST, "fijada", sim.L, SE)) CM.aplicarParadaDesdeSeleccion(CM_EST, "temporal", sim.L, SE);
+  }
+  function pintarListaPF() {
+    var lista = CM.listaPF(PF_ALM, tr.id), selP = CM_EST.seleccionParada;
+    var clave = tr.id + "|" + lista.map(function (x) { return x.id + "@" + x.sM; }).join(",") + "|" + (selP.pf || "");
+    $("lista-pf").hidden = !lista.length;
+    if (clave === clavePF) return;
+    clavePF = clave;
+    $("lista-pf").innerHTML = lista.length ? '<span>Paradas permanentes:</span>' + lista.map(function (pf) {
+      var on = selP.pf === pf.id;
+      return '<span class="pf-item"><button type="button" class="ctrl-btn pf-sel" data-pf-sel="' + pf.id + '" aria-pressed="' + on + '" title="Enviar el robot a ' + pf.etiqueta + '">' + pf.etiqueta + '</button>' +
+        '<button type="button" class="ctrl-btn pf-del" data-pf-del="' + pf.id + '" aria-label="Eliminar ' + pf.etiqueta + '" title="Eliminar ' + pf.id + '">✕</button></span>';
+    }).join("") : "";
+  }
   function abrirModalFijar(abrir) {
     modalFijarAbierto = Boolean(abrir);
     $("modal-fijar-fondo").hidden = !modalFijarAbierto;
@@ -1517,6 +1564,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       if (!sim) return;
       abrirModalFijar(false);
       detener();
+      crearPFDesdeSeleccion();
       CM.aplicarParadaDesdeSeleccion(CM_EST, "fijada", sim.L, SE);
       var lin = CM.confirmarFijarYReescanear(CM_EST, sim.L);
       if (!lin) return;
@@ -1534,6 +1582,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       if (!sim) return;
       abrirModalFijar(false);
       detener();
+      crearPFDesdeSeleccion();
       CM.aplicarParadaDesdeSeleccion(CM_EST, "fijada", sim.L, SE);
       CM.completarReescaneoLinealRapido(CM_EST, tr, sim.L);
       S.nuevoViaje(sim, 1);
@@ -1575,8 +1624,25 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     });
     $("btn-reanudar-parada").addEventListener("click", function () { reanudar(); });
     $("btn-volver-base").addEventListener("click", function () {
+      /* el viaje llegó a su parada: cuenta como viaje verificado (8/8 desbloquea Fijar) */
+      if (CM_EST.paradaCumplidaEnViaje && CM_EST.calibrada) {
+        CM.completarViajeOperativo(CM_EST, CM_EST.paradaProgramada ? CM_EST.paradaProgramada.etiqueta : "Parada", sim.L, FS.registros[1], FS.registros[2], SE, sim.s);
+      }
       CM_EST.enParadaProgramada = false;
       limpiarViaje(true);
+    });
+    /* Paradas permanentes: un clic la usa como destino; ✕ la elimina */
+    $("lista-pf").addEventListener("click", function (ev) {
+      var bSel = ev.target.closest("[data-pf-sel]"), bDel = ev.target.closest("[data-pf-del]");
+      if (!sim || (!bSel && !bDel)) return;
+      if (bDel) {
+        CM.eliminarParadaPermanente(PF_ALM, tr.id, bDel.getAttribute("data-pf-del"), CM_EST);
+        pintarReferenciasFase2();
+        filasPintadas = -1;
+      } else {
+        usarPF(bSel.getAttribute("data-pf-sel"));
+      }
+      refrescarDom(true);
     });
     $("lienzo-pista").addEventListener("click", clickEnCanvasParada);
     Array.prototype.forEach.call(document.querySelectorAll("[data-vel]"), function (b) {
@@ -1906,8 +1972,15 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     });
     $("panel-modo-pc").hidden = modoSel !== "pc";
     $("panel-modo-seg").hidden = modoSel !== "segmento";
+    var AYUDA_MODO = {
+      ninguna: "Modo activo: <b>Ruta completa (sin parada)</b> · el robot recorre toda la ruta. También puedes tocar la ruta en el mapa para elegir un punto.",
+      pc: "Modo activo: <b>Por Punto de Control</b> · elige PC1, PC2, PC3" + (CM.listaPF(PF_ALM, tr.id).length ? " o una parada permanente (◆ PF)" : "") + ".",
+      segmento: "Modo activo: <b>Punto libre en segmento</b> · elige S1, S2 o S3 y ajusta con el deslizador o ± 0,1 m (o toca la ruta en el mapa)."
+    };
+    $("parada-modo-ayuda").innerHTML = AYUDA_MODO[modoSel] || AYUDA_MODO.ninguna;
+    pintarListaPF();
     Array.prototype.forEach.call(document.querySelectorAll("[data-sel-pc]"), function (b) {
-      var on = modoSel === "pc" && b.getAttribute("data-sel-pc") === selP.pc;
+      var on = modoSel === "pc" && !selP.pf && b.getAttribute("data-sel-pc") === selP.pc;
       b.classList.toggle("sel", on);
       b.setAttribute("aria-pressed", String(on));
     });
@@ -1930,11 +2003,15 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     } else if (CM_EST.paradaProgramada) {
       $("parada-estado-txt").textContent = "📍 " + CM_EST.paradaProgramada.etiqueta + " (Temporal · sin re-escaneo ni confirmación del receptor)";
     } else {
-      $("parada-estado-txt").textContent = "🔓 Fijar parada permanente desbloqueado (" + CM_EST.viajesOperativos + "/8) · elige PC o Segmento (o clic en el mapa)";
+      $("parada-estado-txt").textContent = tieneSel
+        ? "🔓 8/8 viajes verificados · pulsa 📌 Fijar parada permanente para crear un punto permanente (PF) en " + selP.etiqueta
+        : "🔓 Fijar parada permanente desbloqueado (" + CM_EST.viajesOperativos + "/8) · elige PC o Segmento (o clic en el mapa)";
     }
     $("btn-fijar-parada").disabled = !tieneSel;
-    $("btn-fijar-permanente").hidden = !desbloq;
+    $("btn-fijar-parada").hidden = !tieneSel; /* Ruta completa: sin selector de punto ni acciones de parada */
+    $("btn-fijar-permanente").hidden = !desbloq || !tieneSel;
     $("btn-fijar-permanente").disabled = !(desbloq && tieneSel);
+    $("btn-fijar-permanente").classList.toggle("destacado", desbloq && tieneSel && !(CM_EST.paradaProgramada && CM_EST.paradaProgramada.tipo === "fijada"));
     $("btn-quitar-parada").hidden = !(CM_EST.paradaProgramada || tieneSel);
     var linAct = modoLinealActivo();
     $("btn-salir-lineal").hidden = !linAct;
@@ -2105,8 +2182,11 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       c.restore();
     }
 
-    /* Fase 4 · Marcador de Parada Programada en S1/S2/S3 o PC */
-    if (faseActual === 4 && CM_EST.paradaProgramada) {
+    /* Fase 4 · Paradas permanentes (◆ PF1, PF2… de esta pista): distintas de PC (□), selección (○) y parada temporal (●) */
+    if (faseActual === 4) dibujarParadasPermanentes(c, pulso);
+
+    /* Fase 4 · Marcador de Parada Programada en S1/S2/S3 o PC (una PF activa ya se resalta con su diamante) */
+    if (faseActual === 4 && CM_EST.paradaProgramada && !CM_EST.paradaProgramada.pf) {
       var pp = CM_EST.paradaProgramada, ptP = tr.puntoEn(Math.min(pp.sM, sim.L - 0.01)), pxP = VX(ptP.x), pyP = VY(ptP.y);
       c.save();
       c.fillStyle = PAL.aviso; c.strokeStyle = PAL.fondo; c.lineWidth = 2.5;
@@ -2157,6 +2237,32 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     else if (faseActual === 3) c.fillText("Calibración " + CM.conteoEscaneos(CM_EST) + "/5 · " + (CM_EST.calibrada ? "Calibrada ✔" : "Escaneo " + CM.siguienteEscaneoCalib(CM_EST) + "/5") + " · " + fmt(sim.s, 2) + "/" + fmt(sim.L, 2) + " m", 10, 14);
     else if (faseActual === 2) c.fillText((sinIniciar ? "Camino completo · Pista " + tr.id : "Segundo escaneo · " + fmt(sim.s, 2) + "/" + fmt(sim.L, 2) + " m · " + ms.length + " puntos · " + SE.segmentoDe(sim.s, sim.L)), 10, 14);
     else c.fillText(sinIniciar ? "Sin mapear · Pista " + tr.id : "Primer escaneo · " + fmt(sim.s, 2) + "/" + fmt(sim.L, 2) + " m · " + ms.length + " puntos", 10, 14);
+  }
+
+  function dibujarParadasPermanentes(c, pulso) {
+    var lista = CM.listaPF(PF_ALM, tr.id), L = sim.L, pp = CM_EST.paradaProgramada, sel = CM_EST.seleccionParada;
+    lista.forEach(function (pf) {
+      var p = tr.puntoEn(Math.min(pf.sM, L - 0.01)), x = VX(p.x), y = VY(p.y);
+      var activa = Boolean(pp && pp.pf === pf.id), elegida = sel && sel.pf === pf.id, r = activa ? 10 : 8;
+      var ang = tr.rumboPistaGrados(Math.min(pf.sM, L - 0.01)) * Math.PI / 180;
+      c.save();
+      if (activa) {
+        c.strokeStyle = "rgba(167,139,250," + (0.3 + 0.5 * pulso).toFixed(2) + ")"; c.lineWidth = 2;
+        c.beginPath(); c.arc(x, y, r + 6 + pulso * 3, 0, 7); c.stroke();
+      }
+      c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath();
+      c.fillStyle = PAL.seg3; c.fill(); c.lineWidth = 2.5; c.strokeStyle = activa || elegida ? "#fff" : PAL.fondo; c.stroke();
+      /* etiqueta del lado opuesto a la de los PC para no solaparse */
+      var dl = Math.max(26, 0.13 * vista.sc + 14), lx = x - Math.sin(ang) * dl, ly = y - Math.cos(ang) * dl;
+      c.font = "bold 10.5px JetBrains Mono, monospace"; c.textAlign = "center"; c.textBaseline = "middle";
+      var tw = c.measureText(pf.etiqueta).width + 12;
+      lx = Math.max(tw / 2 + 2, Math.min(dimP.w - tw / 2 - 2, lx));
+      c.fillStyle = "rgba(11,18,32,0.92)"; c.fillRect(lx - tw / 2, ly - 9, tw, 18);
+      c.strokeStyle = PAL.seg3; c.lineWidth = 1.2; c.strokeRect(lx - tw / 2, ly - 9, tw, 18);
+      c.fillStyle = "#E9D5FF"; c.fillText(pf.etiqueta, lx, ly);
+      c.restore();
+    });
+    c.font = "10.5px JetBrains Mono, monospace";
   }
 
   /* Escaneo 2: línea punteada coloreada progresiva (cada 1 s) · Escaneo 3 (Calibración): punteada completa → sólida progresiva S1 → S2 → S3 · Fase 4: sólida */
@@ -2275,6 +2381,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     get fase() { return faseActual; },
     get encendido() { return encendidoSim; },
     get calib() { return CM_EST; },
+    get paradasPF() { return CM.listaPF(PF_ALM, tr ? tr.id : "B"); },
     registros: FS.registros,
     get corriendo() { return corriendo; },
     get modalAbierto() { return modalAbierto; },

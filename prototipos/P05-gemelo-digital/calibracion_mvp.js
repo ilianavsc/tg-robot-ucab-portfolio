@@ -36,7 +36,7 @@
     TOLERANCIA_PARED_CM: 12,
     UMBRAL_CRITICO_CM: 20,
     UMBRAL_PRECAUCION_CM: 50,
-    PARADA_TOLERANCIA_M: 0.08
+    PARADA_TOLERANCIA_M: 0.005 /* el robot se detiene en el punto: avanza ≤ 8 mm por paso de 20 ms a 0,41 m/s */
   });
 
   var FASES_EXT = Object.freeze({
@@ -333,6 +333,7 @@
     est.paradaProgramada = {
       origen: sel.modo,
       pc: sel.pc,
+      pf: sel.pf || null,
       seg: segRef,
       pct: sel.pct,
       sM: sel.sM,
@@ -345,6 +346,49 @@
     est.paradaCumplidaEnViaje = false;
     if (esFijada) est.confirmacionReceptorActiva = true;
     return est.paradaProgramada;
+  }
+
+  /* ---- Paradas permanentes (PF1, PF2, …): se crean al Fijar tras 8 viajes y quedan como destino de un clic ----
+   * Se guardan en un almacén SEPARADO POR PISTA ({A: [], B: []}) que vive fuera del estado de calibración,
+   * así no se mezclan al cambiar de pista ni se borran al reiniciar la calibración de la otra pista. */
+  function crearAlmacenPF() { return { A: [], B: [] }; }
+  function listaPF(alm, pistaId) {
+    if (!alm) return [];
+    if (!alm[pistaId]) alm[pistaId] = [];
+    return alm[pistaId];
+  }
+  function etiquetaPF(id, sM) { return id + " · " + Number(sM).toFixed(2).replace(".", ",") + " m"; }
+  /* Crea PFn en la posición s (si ya hay una PF a menos de 5 cm, devuelve esa en vez de duplicarla) */
+  function crearParadaPermanente(alm, pistaId, sM, largoM, SE) {
+    var L = largoM || 9.0, lista = listaPF(alm, pistaId);
+    var s = r(clamp(Number(sM) || 0, 0.3, L - 0.3), 2), i;
+    for (i = 0; i < lista.length; i++) if (Math.abs(lista[i].sM - s) < 0.05) return lista[i];
+    var n = 0;
+    lista.forEach(function (pf) { var k = Number(String(pf.id).replace("PF", "")); if (k > n) n = k; });
+    var pf = { id: "PF" + (n + 1), pista: pistaId, sM: s, seg: SE.segmentoDe(s, L), etiqueta: etiquetaPF("PF" + (n + 1), s) };
+    lista.push(pf);
+    lista.sort(function (a, b) { return a.sM - b.sM; });
+    return pf;
+  }
+  function eliminarParadaPermanente(alm, pistaId, id, est) {
+    var lista = listaPF(alm, pistaId), i;
+    for (i = 0; i < lista.length; i++) {
+      if (lista[i].id === id) {
+        lista.splice(i, 1);
+        /* si era la selección o la parada activa, se vuelve a Ruta completa */
+        if (est && ((est.seleccionParada && est.seleccionParada.pf === id) || (est.paradaProgramada && est.paradaProgramada.pf === id))) quitarParada(est);
+        return true;
+      }
+    }
+    return false;
+  }
+  /* Selecciona una PF como destino (modo "Por Punto de Control") */
+  function seleccionarPorPF(est, alm, pistaId, id) {
+    var lista = listaPF(alm, pistaId), pf = null, i;
+    for (i = 0; i < lista.length; i++) if (lista[i].id === id) pf = lista[i];
+    if (!pf) return null;
+    est.seleccionParada = { modo: "pc", pc: pf.id, pf: pf.id, seg: null, pct: null, sM: pf.sM, etiqueta: pf.etiqueta };
+    return est.seleccionParada;
   }
 
   function paradaDesbloqueada(est) {
@@ -845,6 +889,11 @@
     tickMuestreo: tickMuestreo,
     siguientePasoGuiado: siguientePasoGuiado,
     estiloTrazoSegmentos: estiloTrazoSegmentos,
+    crearAlmacenPF: crearAlmacenPF,
+    listaPF: listaPF,
+    crearParadaPermanente: crearParadaPermanente,
+    eliminarParadaPermanente: eliminarParadaPermanente,
+    seleccionarPorPF: seleccionarPorPF,
     estadoCalibSegmentos: estadoCalibSegmentos,
     progresoColorSegmentos: progresoColorSegmentos,
     seleccionarModoRutaCompleta: seleccionarModoRutaCompleta,

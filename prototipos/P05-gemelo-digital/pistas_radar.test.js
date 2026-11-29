@@ -1097,4 +1097,62 @@ module.exports = async function (ctx) {
     const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
     assert.ok(/CM\.estadoCalibSegmentos\(CM_EST\)/.test(html) && /function pintarLeyendaSegmentos/.test(html) && /\.seg-ley\.pendiente/.test(html));
   });
+
+  await prueba("Paso 4 · paradas permanentes: Fijar tras 8/8 crea PF1, PF2… separadas por pista, seleccionables en un clic y eliminables", () => {
+    const L = 9.0, reg1 = PE.crear(), reg2 = PE.crear();
+    const est = CM.crearEstado(PE, SE, L);
+    CM.completarCalibracionCompleta(est, reg1, reg2, SE, L, "B");
+    assert.strictEqual(est.calibrada, true);
+    /* contador: viajes tras la calibración (+1 y lote) → 8/8 desbloquea Fijar */
+    assert.strictEqual(CM.paradaDesbloqueada(est), false);
+    CM.completarViajeOperativo(est, "Ruta completa", L, reg1, reg2, SE);
+    assert.strictEqual(est.viajesOperativos, 1);
+    CM.simularLoteHasta8(est, L, reg1, reg2, SE);
+    assert.strictEqual(est.viajesOperativos, 8); assert.strictEqual(CM.paradaDesbloqueada(est), true);
+    /* crear PF en un punto libre y en otro; duplicado a < 5 cm reutiliza la misma */
+    const alm = CM.crearAlmacenPF();
+    const pf1 = CM.crearParadaPermanente(alm, "B", 4.2, L, SE);
+    assert.deepStrictEqual([pf1.id, pf1.sM, pf1.seg, pf1.etiqueta], ["PF1", 4.2, "S2", "PF1 · 4,20 m"]);
+    assert.strictEqual(CM.crearParadaPermanente(alm, "B", 4.23, L, SE), pf1, "no duplica el mismo punto");
+    const pf2 = CM.crearParadaPermanente(alm, "B", 1.5, L, SE);
+    assert.strictEqual(pf2.id, "PF2");
+    assert.deepStrictEqual(CM.listaPF(alm, "B").map((x) => x.id), ["PF2", "PF1"], "ordenadas por distancia");
+    /* separadas por pista */
+    assert.strictEqual(CM.listaPF(alm, "A").length, 0, "la pista A no ve las PF de la B");
+    assert.strictEqual(CM.crearParadaPermanente(alm, "A", 2.0, 8.05, SE).id, "PF1", "numeración propia en la pista A");
+    assert.strictEqual(CM.listaPF(alm, "B").length, 2);
+    /* un clic: seleccionar la PF y aplicarla como parada (queda enlazada a la PF) */
+    const sel = CM.seleccionarPorPF(est, alm, "B", "PF1");
+    assert.deepStrictEqual([sel.modo, sel.pf, sel.sM], ["pc", "PF1", 4.2]);
+    const pp = CM.aplicarParadaDesdeSeleccion(est, "fijada", L, SE);
+    assert.deepStrictEqual([pp.pf, pp.sM, pp.tipo, pp.seg], ["PF1", 4.2, "fijada", "S2"]);
+    /* eliminar la PF activa vuelve a Ruta completa */
+    assert.strictEqual(CM.eliminarParadaPermanente(alm, "B", "PF1", est), true);
+    assert.strictEqual(est.paradaProgramada, null); assert.strictEqual(est.seleccionParada.modo, "ninguna");
+    assert.deepStrictEqual(CM.listaPF(alm, "B").map((x) => x.id), ["PF2"]);
+    assert.strictEqual(CM.crearParadaPermanente(alm, "B", 7.0, L, SE).id, "PF3", "no reutiliza números ya usados");
+  });
+
+  await prueba("Paso 4 · «Enviar robot en ruta» se detiene exactamente en la parada (error < 1,2 cm a 0,41 m/s)", () => {
+    for (const sM of [1.5, 4.2, 7.3]) {
+      const m = mundo("B");
+      S.nuevoViaje(m.sim, 1);
+      m.sim.velObjetivoMs = TG.velocidad.cruceroMs;
+      let parado = false;
+      correr(m.sim, 60, (x) => { if (x.s >= sM - CM.C.PARADA_TOLERANCIA_M) { parado = true; return true; } return x.llegadaCompleta; });
+      assert.ok(parado, "llega a la parada " + sM);
+      assert.ok(Math.abs(m.sim.s - sM) < 0.012, "se detiene en " + m.sim.s.toFixed(3) + " m para la parada " + sM + " m");
+    }
+  });
+
+  await prueba("Paso 4 · controles: modo activo visible, solo los controles del modo, PF como ◆ en el mapa y en la lista de Punto de Control", () => {
+    const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+    assert.ok(html.includes('id="parada-modo-ayuda"') && html.includes("Ruta completa (sin parada)") && html.includes("Por Punto de Control") && html.includes("Punto libre en segmento"));
+    assert.ok(/<div class="ctrl-grupo" id="panel-modo-pc"[\s\S]*?id="lista-pf"[\s\S]*?<\/div>/.test(html), "las PF viven dentro de «Por Punto de Control»");
+    assert.ok(/\$\("btn-fijar-parada"\)\.hidden = !tieneSel/.test(html) && /\$\("btn-fijar-permanente"\)\.hidden = !desbloq \|\| !tieneSel/.test(html), "en Ruta completa no hay acciones de punto");
+    assert.ok(/classList\.toggle\("destacado", desbloq && tieneSel/.test(html), "Fijar se resalta al desbloquear con un punto elegido");
+    assert.ok(/function dibujarParadasPermanentes/.test(html) && /lineTo\(x \+ r, y\)/.test(html), "marcador ◆ propio para las PF");
+    assert.ok((html.match(/crearPFDesdeSeleccion\(\);/g) || []).length === 2, "ambos botones de confirmar Fijar crean la PF");
+    assert.ok(/CM\.listaPF\(PF_ALM, tr\.id\)/.test(html), "lista de PF de la pista actual");
+  });
 };
