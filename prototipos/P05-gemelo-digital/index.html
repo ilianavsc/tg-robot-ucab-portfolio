@@ -397,6 +397,10 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
   padding-top: 8px; border-top: 1px solid rgba(51, 65, 85, 0.65);
 }
 .parada-lock { font-size: 11px; color: var(--tg-dark-warning); }
+.nota-tramo { margin: 0; padding: 7px 9px; border-radius: 8px; border: 1px solid rgba(251, 191, 36, 0.45); border-left-width: 3px; background: rgba(251, 191, 36, 0.08); font-size: 12px; line-height: 1.45; color: var(--tg-dark-text); }
+.nota-tramo[hidden] { display: none; }
+.nota-tramo strong { color: var(--tg-dark-warning); }
+.tramo-directo { color: var(--tg-dark-warning); }
 .parada-ayuda { width: 100%; margin: 0; font-family: var(--font-mono); font-size: 11px; color: var(--s2-muted); }
 .parada-ayuda b { color: var(--tg-dark-text-strong); }
 .lista-pf { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -930,11 +934,12 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       <p style="margin:0;font-size:13px;line-height:1.45" id="modal-fijar-desc">
         Al <strong>Fijar</strong> esta parada de forma permanente, el Gemelo Digital ejecutará un <strong>nuevo escaneo lineal continuo en pista despejada</strong> (sin vuelta en U):
       </p>
-      <ul style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.5;color:var(--tg-dark-text)">
+      <ul id="modal-fijar-tramos" style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.5;color:var(--tg-dark-text)">
         <li><strong>Ida (I1–I3):</strong> <code>Base (0 m) → Parada</code> en 3 tercios iguales con nuevos puntos de control (<code>PC-I1</code>, <code>PC-I2</code>, <code>Parada</code>).</li>
         <li><strong>Regreso (R1–R3):</strong> continúa <strong>hacia adelante</strong> por el resto del circuito <code>Parada → Base (L)</code> en 3 tercios iguales (<code>PC-R1</code>, <code>PC-R2</code>, <code>Base</code>), sin solapamiento.</li>
         <li><strong>Confirmación del receptor obligatoria:</strong> en operación, el robot esperará en destino hasta que el receptor confirme la entrega para continuar el regreso a Base.</li>
       </ul>
+      <p class="nota-tramo" id="modal-fijar-nota-umbral" hidden><strong>Regla de tramo mínimo (&lt; 2,0 m):</strong> en tramos menores a 2,0 m la deriva odométrica es despreciable y no requiere puntos de control intermedios; ese tramo se recorre como un único segmento directo.</p>
       <div class="fila" style="justify-content:flex-end;margin-top:4px">
         <button type="button" class="b" id="btn-cancelar-fijar">Cancelar</button>
         <button type="button" class="b info" id="btn-confirmar-fijar">🔄 Confirmar y re-escanear</button>
@@ -983,6 +988,13 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
   var CM_EST = CM.crearEstado(PE, SE, 9.0);
   /* Paradas permanentes PF1, PF2… creadas al Fijar (tras 8 viajes); separadas por pista y fuera del reinicio de calibración */
   var PF_ALM = CM.crearAlmacenPF(), clavePF = "";
+  var avisoTramoUnico = ""; /* aviso breve tras fijar si un tramo quedó directo (< 2,0 m); se borra al enviar el siguiente viaje */
+  function anunciarTramos() {
+    var lin = CM_EST.lineal, plan = lin && lin.plan;
+    avisoTramoUnico = plan && plan.reglaAplicada
+      ? "TRAMO ÚNICO (< 2,0 m) · " + [plan.ida, plan.regreso].filter(function (t) { return t.directo; }).map(function (t) { return t.texto; }).join(" · ")
+      : "";
+  }
   var reg = FS.registros[1];
   var CFG = {
     1: SE.configFase(1, window.TG_ROBOT, PE),
@@ -1101,8 +1113,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
             lin.completo = true;
             lin.tFinS = Math.round(tFin / 10) / 100;
             PE.finalizar(reg, sim, S, null);
-            CM.registrarEvento(CM_EST, "REESCANEO_LINEAL_COMPLETO", "R3", sim.L,
-              "Re-escaneo continuo completo: Ida I1–I3 (" + fmt(lin.largoIda, 2) + " m) + Regreso R1–R3 (" + fmt(lin.largoRegreso, 2) + " m) · confirmación del receptor activa");
+            CM.registrarEvento(CM_EST, "REESCANEO_LINEAL_COMPLETO", lin.segmentosRegreso[lin.segmentosRegreso.length - 1].id, sim.L,
+              "Re-escaneo continuo completo: " + lin.plan.ida.texto + " + " + lin.plan.regreso.texto + " · confirmación del receptor activa");
             sim.velObjetivoMs = null;
             detener();
             refrescarDom(true);
@@ -1180,6 +1192,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       sim.velObjetivoMs = CFG[2].velMs; /* crucero real TG_ROBOT.velocidad.cruceroMs */
     } else {
       /* Fase 4 · Operación MVP */
+      avisoTramoUnico = "";
       reg = CM_EST.regMvp;
       S.nuevoViaje(sim, 1);
       sim.velObjetivoMs = CFG[4].velMs;
@@ -1393,10 +1406,21 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     if (modalFijarAbierto && sim && CM_EST.seleccionParada && CM_EST.seleccionParada.sM !== null) {
       var L = sim.L, sel = CM_EST.seleccionParada;
       var sP = Math.max(0.3, Math.min(L - 0.3, sel.sM));
+      var plan = CM.planTramos(sP, L);
       $("modal-fijar-desc").innerHTML =
         'Vas a <strong>Fijar</strong> permanentemente la parada en <strong>' + sel.etiqueta +
         '</strong> (Ida: <code>0 → ' + fmt(sP, 2) + ' m</code> · Regreso continuo hacia adelante: <code>' +
         fmt(sP, 2) + ' → ' + fmt(L, 2) + ' m</code>). Se requiere ejecutar el nuevo escaneo lineal en pista despejada:';
+      /* Cómo queda cada tramo con la regla de umbral mínimo (< 2,0 m → 1 segmento directo) */
+      var liIda = plan.ida.directo
+        ? '<li class="tramo-directo"><strong>' + plan.ida.texto + ':</strong> <code>Base (0 m) → Parada</code> en un único segmento, sin <code>PC-I1</code>/<code>PC-I2</code> intermedios.</li>'
+        : '<li><strong>' + plan.ida.texto + ':</strong> <code>Base (0 m) → Parada</code> en 3 tercios iguales con nuevos puntos de control (<code>PC-I1</code>, <code>PC-I2</code>, <code>Parada</code>).</li>';
+      var liReg = plan.regreso.directo
+        ? '<li class="tramo-directo"><strong>' + plan.regreso.texto + ':</strong> continúa <strong>hacia adelante</strong> <code>Parada → Base (L)</code> en un único segmento, sin <code>PC-R1</code>/<code>PC-R2</code> intermedios.</li>'
+        : '<li><strong>' + plan.regreso.texto + ':</strong> continúa <strong>hacia adelante</strong> por el resto del circuito <code>Parada → Base (L)</code> en 3 tercios iguales (<code>PC-R1</code>, <code>PC-R2</code>, <code>Base</code>), sin solapamiento.</li>';
+      $("modal-fijar-tramos").innerHTML = liIda + liReg +
+        '<li><strong>Confirmación del receptor obligatoria:</strong> en operación, el robot esperará en destino hasta que el receptor confirme la entrega para continuar el regreso a Base.</li>';
+      $("modal-fijar-nota-umbral").hidden = !plan.reglaAplicada;
       $("btn-confirmar-fijar").focus();
     } else if (!modalFijarAbierto && $("btn-fijar-permanente")) {
       $("btn-fijar-permanente").focus();
@@ -1568,6 +1592,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       CM.aplicarParadaDesdeSeleccion(CM_EST, "fijada", sim.L, SE);
       var lin = CM.confirmarFijarYReescanear(CM_EST, sim.L);
       if (!lin) return;
+      anunciarTramos();
       reg = CM_EST.regMvp;
       S.nuevoViaje(sim, 1);
       sim.velObjetivoMs = CFG[4].velMs;
@@ -1585,6 +1610,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       crearPFDesdeSeleccion();
       CM.aplicarParadaDesdeSeleccion(CM_EST, "fijada", sim.L, SE);
       CM.completarReescaneoLinealRapido(CM_EST, tr, sim.L);
+      anunciarTramos();
       S.nuevoViaje(sim, 1);
       sim.velObjetivoMs = null;
       filtroLin = "todos";
@@ -1669,6 +1695,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
         return { n: "ok", t: "DETENIDO EN " + CM_EST.paradaProgramada.etiqueta.toUpperCase() + (CM_EST.paradaProgramada.requiereReceptor ? " · esperando confirmación del receptor" : " · pulsa Reanudar o Volver a Base") };
       }
       if (sim.frenoRemoto) return { n: "aviso", t: "FRENO REMOTO ACTIVO · viaje en pausa" };
+      if (avisoTramoUnico && modoLinealActivo()) return { n: "aviso", t: avisoTramoUnico };
       if (reg.completo) {
         return { n: "ok", t: "VIAJE COMPLETO · Viajes verificados: " + CM_EST.viajesOperativos + "/" + CM.C.META_VIAJES_PARADA + (CM.paradaDesbloqueada(CM_EST) ? " · Fijar parada permanente desbloqueado ✔" : "") };
       }
@@ -1829,24 +1856,25 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       out.push('<circle cx="' + x.toFixed(1) + '" cy="' + (PA + 14).toFixed(1) + '" r="2.5" fill="' + col + '"/>');
     });
     out.push('<text x="2" y="' + ((TA + TB) / 2 + 3) + '" fill="' + PAL.muted + '" font-size="8">TCRT</text>');
-    out.push('<text x="2" y="' + ((PA + PB) / 2 + 3) + '" fill="' + PAL.muted + '" font-size="7.5">3+3</text>');
+    out.push('<text x="2" y="' + ((PA + PB) / 2 + 3) + '" fill="' + PAL.muted + '" font-size="7.5">' + lin.segmentosIda.length + "+" + lin.segmentosRegreso.length + "</text>");
     return out.join("");
   }
   function refrescarResumenVisual(ms) {
     if (modoLinealActivo()) {
       var lin = CM_EST.lineal, rl = CM.resumenLinealPorSegmento(ms), totDist = lin.largoIda + lin.largoRegreso;
       $("kpi-n").textContent = String(ms.length);
-      $("kpi-n-det").textContent = "Ida " + rl.ida + " (I1–I3) · Reg " + rl.regreso + " (R1–R3)";
+      var rangoIds = function (lista) { return lista.length > 1 ? lista[0].id + "–" + lista[lista.length - 1].id : lista[0].id + " directo"; };
+      $("kpi-n-det").textContent = "Ida " + rl.ida + " (" + rangoIds(lin.segmentosIda) + ") · Reg " + rl.regreso + " (" + rangoIds(lin.segmentosRegreso) + ")";
       $("kpi-d").innerHTML = fmt(totDist, 2) + "<small>m</small>";
       $("kpi-d-det").textContent = "Ida " + fmt(lin.largoIda, 2) + " + Reg " + fmt(lin.largoRegreso, 2) + " m";
       $("kpi-t").innerHTML = fmt(lin.tFinS || 0, 1) + "<small>s</small>";
       $("kpi-t-det").textContent = lin.completo ? "lineal completo" : (lin.escaneando ? "escaneando " + lin.sentidoActual : "listo");
       $("kpi-v").innerHTML = fmt(lin.tFinS > 0.5 ? totDist / lin.tFinS : CFG[4].velMs, 2) + "<small>m/s</small>";
-      $("kpi-v-det").textContent = "crucero · 6 segmentos lineales";
+      $("kpi-v-det").textContent = "crucero · " + (lin.segmentosIda.length + lin.segmentosRegreso.length) + " segmentos lineales";
       $("perfil-svg").innerHTML = perfilSvgLineal(ms, lin);
-      $("perfil-leyenda").innerHTML =
-        '<span><i style="background:' + COL_LIN.I1 + '"></i>I1</span><span><i style="background:' + COL_LIN.I2 + '"></i>I2</span><span><i style="background:' + COL_LIN.I3 + '"></i>I3</span>' +
-        '<span><i style="background:' + COL_LIN.R1 + '"></i>R1</span><span><i style="background:' + COL_LIN.R2 + '"></i>R2</span><span><i style="background:' + COL_LIN.R3 + '"></i>R3</span>';
+      $("perfil-leyenda").innerHTML = lin.segmentosIda.concat(lin.segmentosRegreso).map(function (sg) {
+        return '<span><i style="background:' + COL_LIN[sg.id] + '"></i>' + sg.id + (sg.directo ? " (tramo único)" : "") + "</span>";
+      }).join("");
       return;
     }
     var n = ms.length, ult = n ? ms[n - 1] : null, L = sim.L, fase2 = usaSegmentos();
@@ -2020,6 +2048,12 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       Array.prototype.forEach.call(document.querySelectorAll("[data-lineal-vista]"), function (b) {
         b.setAttribute("aria-pressed", String(b.getAttribute("data-lineal-vista") === CM_EST.lineal.vista));
       });
+      /* rótulos de vista según la segmentación real (tramo < 2,0 m → directo) */
+      var pl = CM_EST.lineal.plan;
+      if (pl) {
+        document.querySelector('[data-lineal-vista="ida"]').textContent = pl.ida.directo ? "Ida (directa)" : "Ida (I1–I3)";
+        document.querySelector('[data-lineal-vista="regreso"]').textContent = pl.regreso.directo ? "Regreso (directo)" : "Regreso (R1–R3)";
+      }
       pintarLeyendaLineal();
       $("nota-app4").querySelector("p").innerHTML =
         '<strong>Nota de integración App:</strong> Aunque el Gemelo Digital usa los 6 colores nuevos continuos (<strong>I1–I3</strong> ida y <strong>R1–R3</strong> regreso hacia adelante, sin solapamiento) para auditar ambos tramos, en <code>tg-robot-ucab-app</code> el usuario ve la ruta en <strong>un solo color limpio</strong> con los nuevos PCs y confirmación obligatoria del receptor en destino.';
@@ -2029,6 +2063,13 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
     }
     $("seg-filtro").hidden = faseActual < 2 || linAct;
     $("seg-filtro-lineal").hidden = !linAct;
+    if (linAct) {
+      var idsLin = CM_EST.lineal.segmentosIda.concat(CM_EST.lineal.segmentosRegreso).map(function (x) { return x.id; });
+      Array.prototype.forEach.call(document.querySelectorAll("[data-lin-filtro]"), function (b) {
+        var f = b.getAttribute("data-lin-filtro");
+        b.hidden = /^[IR]\d$/.test(f) && idsLin.indexOf(f) < 0;
+      });
+    }
     $("btn-reanudar-parada").hidden = !CM_EST.enParadaProgramada;
     $("btn-reanudar-parada").textContent = (CM_EST.paradaProgramada && CM_EST.paradaProgramada.requiereReceptor)
       ? "✅ Confirmar entrega (continuar regreso a Base)"
@@ -2357,6 +2398,23 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
       c.fillStyle = col; c.fillText(pc.etiqueta, lx, ly);
     }
 
+    /* «Tramo único · 1,40 m» en el punto medio del tramo directo, del lado opuesto a las etiquetas de sus PC
+       (y lejos del robot, de la Base y de la PF, que están en los extremos del tramo) */
+    function etiquetaTramoUnico(sg, ladoEtq) {
+      var sMed = (sg.desdeM + sg.hastaM) / 2, sPos = Math.min(sMed, sim.L - 0.01);
+      var p = tr.puntoEn(sPos), ang = tr.rumboPistaGrados(sPos) * Math.PI / 180;
+      var dl = Math.max(24, 0.13 * vista.sc + 12), x = VX(p.x) + Math.sin(ang) * dl * ladoEtq, y = VY(p.y) + Math.cos(ang) * dl * ladoEtq;
+      var txt = "Tramo único · " + fmt(sg.hastaM - sg.desdeM, 2) + " m";
+      c.save();
+      c.font = "bold 10px JetBrains Mono, monospace"; c.textAlign = "center"; c.textBaseline = "middle";
+      var tw = c.measureText(txt).width + 12;
+      x = Math.max(tw / 2 + 2, Math.min(dimP.w - tw / 2 - 2, x));
+      c.fillStyle = "rgba(11,18,32,0.9)"; c.fillRect(x - tw / 2, y - 8, tw, 16);
+      c.strokeStyle = PAL.avisoTexto; c.lineWidth = 1; c.strokeRect(x - tw / 2, y - 8, tw, 16);
+      c.fillStyle = PAL.avisoTexto; c.fillText(txt, x, y);
+      c.restore();
+    }
+
     var sLim = lin.escaneando ? sim.s : sim.L;
     if (vistaL === "ida" || vistaL === "ambos") {
       lin.segmentosIda.forEach(function (sg) {
@@ -2364,6 +2422,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
         if (fin > sg.desdeM + 1e-6) trazoContinuo(sg.desdeM, fin, sg.color);
       });
       lin.pcsIda.forEach(function (pc, idx) { dibujaPcLineal(pc, lin.segmentosIda[idx].color, 1); });
+      lin.segmentosIda.forEach(function (sg) { if (sg.directo) etiquetaTramoUnico(sg, -1); });
     }
     if (vistaL === "regreso" || vistaL === "ambos") {
       lin.segmentosRegreso.forEach(function (sg) {
@@ -2371,6 +2430,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
         if (fin > sg.desdeM + 1e-6) trazoContinuo(sg.desdeM, fin, sg.color);
       });
       lin.pcsRegreso.forEach(function (pc, idx) { dibujaPcLineal(pc, lin.segmentosRegreso[idx].color, -1); });
+      lin.segmentosRegreso.forEach(function (sg) { if (sg.directo) etiquetaTramoUnico(sg, 1); });
     }
     c.font = "10.5px JetBrains Mono, monospace";
   }

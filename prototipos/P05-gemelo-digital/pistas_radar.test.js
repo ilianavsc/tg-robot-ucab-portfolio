@@ -976,14 +976,17 @@ module.exports = async function (ctx) {
       /* Ida [0, s_parada] + Regreso [s_parada, L] suman exactamente L sin solaparse */
       assert.strictEqual(lin.largoIda, lin.paradaS);
       assert.ok(Math.abs(lin.largoIda + lin.largoRegreso - 9.0) < 0.01, "Ida + Regreso = L");
-      assert.deepStrictEqual(lin.segmentosIda.map((x) => x.id), ["I1", "I2", "I3"]);
-      assert.deepStrictEqual(lin.segmentosRegreso.map((x) => x.id), ["R1", "R2", "R3"]);
-      assert.deepStrictEqual(lin.pcsIda.map((p) => p.etiqueta), ["PC-I1", "PC-I2", "Parada (PC-I3)"]);
-      assert.deepStrictEqual(lin.pcsRegreso.map((p) => p.etiqueta), ["PC-R1", "PC-R2", "Base (PC-R3)"]);
+      /* regla de tramo mínimo: S1 50 % (1,5 m) → ida directa; S3 50 % (7,5 m) → retorno directo de 1,5 m */
+      const idaDirecta = lin.largoIda < 2.0, regDirecto = lin.largoRegreso < 2.0;
+      assert.deepStrictEqual(lin.segmentosIda.map((x) => x.id), idaDirecta ? ["I1"] : ["I1", "I2", "I3"]);
+      assert.deepStrictEqual(lin.segmentosRegreso.map((x) => x.id), regDirecto ? ["R1"] : ["R1", "R2", "R3"]);
+      assert.deepStrictEqual(lin.pcsIda.map((p) => p.etiqueta), idaDirecta ? ["Parada (PC-I1)"] : ["PC-I1", "PC-I2", "Parada (PC-I3)"]);
+      assert.deepStrictEqual(lin.pcsRegreso.map((p) => p.etiqueta), regDirecto ? ["Base (PC-R1)"] : ["PC-R1", "PC-R2", "Base (PC-R3)"]);
+      assert.strictEqual(idaDirecta, segId === "S1"); assert.strictEqual(regDirecto, segId === "S3");
       const todos6 = lin.segmentosIda.concat(lin.segmentosRegreso);
       assert.strictEqual(todos6[0].desdeM, 0);
-      assert.strictEqual(todos6[5].hastaM, 9.0);
-      for (let i = 0; i < 5; i++) {
+      assert.strictEqual(todos6[todos6.length - 1].hastaM, 9.0);
+      for (let i = 0; i < todos6.length - 1; i++) {
         assert.ok(todos6[i].hastaM > todos6[i].desdeM, todos6[i].id + " avanza hacia adelante");
         assert.strictEqual(todos6[i].hastaM, todos6[i + 1].desdeM, todos6[i].id + " contiguo sin solapamiento con " + todos6[i + 1].id);
       }
@@ -1154,5 +1157,67 @@ module.exports = async function (ctx) {
     assert.ok(/function dibujarParadasPermanentes/.test(html) && /lineTo\(x \+ r, y\)/.test(html), "marcador ◆ propio para las PF");
     assert.ok((html.match(/crearPFDesdeSeleccion\(\);/g) || []).length === 2, "ambos botones de confirmar Fijar crean la PF");
     assert.ok(/CM\.listaPF\(PF_ALM, tr\.id\)/.test(html), "lista de PF de la pista actual");
+  });
+
+  await prueba("Paso 4 · segmentación adaptativa (< 2,0 m) al fijar una PF: ida < 2 m → tramo único + retorno R1–R3", () => {
+    const L = 9.0, r1 = PE.crear(), r2 = PE.crear(), est = CM.crearEstado(PE, SE, L);
+    CM.completarCalibracionCompleta(est, r1, r2, SE, L, "B"); CM.simularLoteHasta8(est, L, r1, r2, SE);
+    CM.seleccionarPorS(est, 1.4, L, SE);
+    CM.aplicarParadaDesdeSeleccion(est, "fijada", L, SE);
+    const plan = CM.planTramos(1.4, L);
+    assert.strictEqual(plan.umbralM, 2.0); assert.strictEqual(CM.C.UMBRAL_TRAMO_MIN_M, 2.0);
+    assert.ok(plan.reglaAplicada && plan.ida.directo && !plan.regreso.directo);
+    assert.strictEqual(plan.ida.texto, "Ida directa (1,40 m < 2,0 m) · sin subdivisión");
+    assert.strictEqual(plan.regreso.texto, "Retorno segmentado R1–R3 (7,60 m ≥ 2,0 m)");
+    const lin = CM.confirmarFijarYReescanear(est, L);
+    assert.deepStrictEqual(lin.segmentosIda.map((x) => [x.id, x.desdeM, x.hastaM, Boolean(x.directo)]), [["I1", 0, 1.4, true]], "ida: 1 segmento directo, sin PC intermedios");
+    assert.deepStrictEqual(lin.pcsIda.map((p) => p.posicionM), [1.4], "solo el punto de la parada");
+    assert.deepStrictEqual(lin.segmentosRegreso.map((x) => x.id), ["R1", "R2", "R3"], "retorno conserva su subdivisión");
+    assert.deepStrictEqual(lin.pcsRegreso.map((p) => p.posicionM), [3.93, 6.47, 9]);
+    CM.completarReescaneoLinealRapido(est, null, L);
+    const res = CM.resumenLinealPorSegmento(est.lineal.muestras);
+    assert.ok(res.I1 > 0 && !res.I2 && !res.I3, "toda la ida queda en I1");
+    assert.ok(res.R1 > 0 && res.R2 > 0 && res.R3 > 0);
+    assert.ok(/Ida directa \(1,40 m < 2,0 m\)/.test(est.eventosOperativos[est.eventosOperativos.length - 1].detalle || JSON.stringify(est.eventosOperativos[est.eventosOperativos.length - 1])));
+  });
+
+  await prueba("Paso 4 · segmentación adaptativa (< 2,0 m) al fijar una PF: retorno < 2 m → tramo único + ida I1–I3", () => {
+    const L = 9.0, r1 = PE.crear(), r2 = PE.crear(), est = CM.crearEstado(PE, SE, L);
+    CM.completarCalibracionCompleta(est, r1, r2, SE, L, "B"); CM.simularLoteHasta8(est, L, r1, r2, SE);
+    CM.seleccionarPorS(est, 7.8, L, SE);
+    CM.aplicarParadaDesdeSeleccion(est, "fijada", L, SE);
+    const plan = CM.planTramos(7.8, L);
+    assert.ok(plan.reglaAplicada && !plan.ida.directo && plan.regreso.directo);
+    assert.strictEqual(plan.regreso.texto, "Retorno directo (1,20 m < 2,0 m) · sin subdivisión");
+    const lin = CM.confirmarFijarYReescanear(est, L);
+    assert.deepStrictEqual(lin.segmentosIda.map((x) => x.id), ["I1", "I2", "I3"], "ida conserva su subdivisión");
+    assert.deepStrictEqual(lin.segmentosRegreso.map((x) => [x.id, x.desdeM, x.hastaM, Boolean(x.directo)]), [["R1", 7.8, 9, true]], "retorno: 1 segmento directo");
+    assert.deepStrictEqual(lin.pcsRegreso.map((p) => [p.posicionM, p.etiqueta]), [[9, "Base (PC-R1)"]], "sin PC-R1/PC-R2 intermedios");
+    CM.completarReescaneoLinealRapido(est, null, L);
+    const res = CM.resumenLinealPorSegmento(est.lineal.muestras);
+    assert.ok(res.I1 > 0 && res.I2 > 0 && res.I3 > 0 && res.R1 > 0 && !res.R2 && !res.R3, JSON.stringify(res));
+    /* simetría: misma regla en la pista A (8,05 m) */
+    assert.ok(CM.planTramos(6.5, 8.05).regreso.directo && CM.planTramos(1.0, 8.05).ida.directo);
+  });
+
+  await prueba("Paso 4 · segmentación adaptativa: ambos tramos ≥ 2,0 m → re-escaneo completo I1–I3 + R1–R3 (2,00 m exactos no es «< 2»)", () => {
+    const L = 9.0;
+    for (const d of [2.0, 4.5, 7.0]) {
+      const r1 = PE.crear(), r2 = PE.crear(), est = CM.crearEstado(PE, SE, L);
+      CM.completarCalibracionCompleta(est, r1, r2, SE, L, "B"); CM.simularLoteHasta8(est, L, r1, r2, SE);
+      CM.seleccionarPorS(est, d, L, SE);
+      CM.aplicarParadaDesdeSeleccion(est, "fijada", L, SE);
+      const plan = CM.planTramos(d, L);
+      assert.ok(!plan.reglaAplicada && !plan.ida.directo && !plan.regreso.directo, "d = " + d);
+      const lin = CM.confirmarFijarYReescanear(est, L);
+      assert.deepStrictEqual(lin.segmentosIda.map((x) => x.id), ["I1", "I2", "I3"]);
+      assert.deepStrictEqual(lin.segmentosRegreso.map((x) => x.id), ["R1", "R2", "R3"]);
+      assert.ok(lin.segmentosIda.concat(lin.segmentosRegreso).every((x) => !x.directo));
+    }
+    const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+    assert.ok(html.includes('id="modal-fijar-tramos"') && html.includes('id="modal-fijar-nota-umbral"') && /CM\.planTramos\(sP, L\)/.test(html), "el modal muestra cómo queda cada tramo");
+    assert.ok(html.includes("la deriva odométrica es despreciable y no requiere puntos de control intermedios"), "nota técnica");
+    assert.ok(/function etiquetaTramoUnico/.test(html) && /"Tramo único · "/.test(html), "etiqueta del tramo en el mapa");
+    assert.ok(/avisoTramoUnico && modoLinealActivo\(\)/.test(html), "aviso breve en la barra de estado");
   });
 };

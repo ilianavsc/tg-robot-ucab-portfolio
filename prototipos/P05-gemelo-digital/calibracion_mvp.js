@@ -36,6 +36,7 @@
     TOLERANCIA_PARED_CM: 12,
     UMBRAL_CRITICO_CM: 20,
     UMBRAL_PRECAUCION_CM: 50,
+    UMBRAL_TRAMO_MIN_M: 2.0, /* tramo de ida o regreso < 2,0 m: 1 solo segmento directo, sin PC intermedios */
     PARADA_TOLERANCIA_M: 0.005 /* el robot se detiene en el punto: avanza ≤ 8 mm por paso de 20 ms a 0,41 m/s */
   });
 
@@ -675,47 +676,86 @@
     var lIda = sP;
     var lReg = r(Ltot - sP, 2);
 
-    var i1 = r(lIda / 3, 2), i2 = r((2 * lIda) / 3, 2);
-    var pcsIda = [
-      { id: "PC-I1", etiqueta: "PC-I1", posicionM: i1, recorridoM: i1 },
-      { id: "PC-I2", etiqueta: "PC-I2", posicionM: i2, recorridoM: i2 },
-      { id: "PC-I3", etiqueta: "Parada (PC-I3)", posicionM: sP, recorridoM: lIda }
-    ];
-    var segmentosIda = [
-      { id: "I1", sentido: "ida", desde: "Base", hasta: "PC-I1", nombre: "Base → PC-I1", desdeM: 0, hastaM: i1, color: PALETA_LINEAL.I1 },
-      { id: "I2", sentido: "ida", desde: "PC-I1", hasta: "PC-I2", nombre: "PC-I1 → PC-I2", desdeM: i1, hastaM: i2, color: PALETA_LINEAL.I2 },
-      { id: "I3", sentido: "ida", desde: "PC-I2", hasta: "Parada (PC-I3)", nombre: "PC-I2 → Parada", desdeM: i2, hastaM: sP, color: PALETA_LINEAL.I3 }
-    ];
-
-    var r1 = r(sP + lReg / 3, 2), r2 = r(sP + (2 * lReg) / 3, 2);
-    var pcsRegreso = [
-      { id: "PC-R1", etiqueta: "PC-R1", posicionM: r1, recorridoM: r(lReg / 3, 2) },
-      { id: "PC-R2", etiqueta: "PC-R2", posicionM: r2, recorridoM: r((2 * lReg) / 3, 2) },
-      { id: "PC-R3", etiqueta: "Base (PC-R3)", posicionM: Ltot, recorridoM: lReg }
-    ];
-    var segmentosRegreso = [
-      { id: "R1", sentido: "regreso", desde: "Parada", hasta: "PC-R1", nombre: "Parada → PC-R1", desdeM: sP, hastaM: r1, recDesdeM: 0, recHastaM: r(lReg / 3, 2), color: PALETA_LINEAL.R1 },
-      { id: "R2", sentido: "regreso", desde: "PC-R1", hasta: "PC-R2", nombre: "PC-R1 → PC-R2", desdeM: r1, hastaM: r2, recDesdeM: r(lReg / 3, 2), recHastaM: r((2 * lReg) / 3, 2), color: PALETA_LINEAL.R2 },
-      { id: "R3", sentido: "regreso", desde: "PC-R2", hasta: "Base (PC-R3)", nombre: "PC-R2 → Base", desdeM: r2, hastaM: Ltot, recDesdeM: r((2 * lReg) / 3, 2), recHastaM: lReg, color: PALETA_LINEAL.R3 }
-    ];
+    var plan = planTramos(sP, Ltot);
+    var pcsIda, segmentosIda, pcsRegreso, segmentosRegreso;
+    if (plan.ida.directo) {
+      /* Ida < 2,0 m: tramo único Base → Parada, sin PC intermedios */
+      pcsIda = [{ id: "PC-I1", etiqueta: "Parada (PC-I1)", posicionM: sP, recorridoM: lIda }];
+      segmentosIda = [{ id: "I1", sentido: "ida", desde: "Base", hasta: "Parada (PC-I1)", nombre: "Base → Parada (directo)", desdeM: 0, hastaM: sP, color: PALETA_LINEAL.I1, directo: true }];
+    } else {
+      var i1 = r(lIda / 3, 2), i2 = r((2 * lIda) / 3, 2);
+      pcsIda = [
+        { id: "PC-I1", etiqueta: "PC-I1", posicionM: i1, recorridoM: i1 },
+        { id: "PC-I2", etiqueta: "PC-I2", posicionM: i2, recorridoM: i2 },
+        { id: "PC-I3", etiqueta: "Parada (PC-I3)", posicionM: sP, recorridoM: lIda }
+      ];
+      segmentosIda = [
+        { id: "I1", sentido: "ida", desde: "Base", hasta: "PC-I1", nombre: "Base → PC-I1", desdeM: 0, hastaM: i1, color: PALETA_LINEAL.I1 },
+        { id: "I2", sentido: "ida", desde: "PC-I1", hasta: "PC-I2", nombre: "PC-I1 → PC-I2", desdeM: i1, hastaM: i2, color: PALETA_LINEAL.I2 },
+        { id: "I3", sentido: "ida", desde: "PC-I2", hasta: "Parada (PC-I3)", nombre: "PC-I2 → Parada", desdeM: i2, hastaM: sP, color: PALETA_LINEAL.I3 }
+      ];
+    }
+    if (plan.regreso.directo) {
+      /* Regreso < 2,0 m: tramo único Parada → Base, sin PC intermedios */
+      pcsRegreso = [{ id: "PC-R1", etiqueta: "Base (PC-R1)", posicionM: Ltot, recorridoM: lReg }];
+      segmentosRegreso = [{ id: "R1", sentido: "regreso", desde: "Parada", hasta: "Base (PC-R1)", nombre: "Parada → Base (directo)", desdeM: sP, hastaM: Ltot, recDesdeM: 0, recHastaM: lReg, color: PALETA_LINEAL.R1, directo: true }];
+    } else {
+      var r1 = r(sP + lReg / 3, 2), r2 = r(sP + (2 * lReg) / 3, 2);
+      pcsRegreso = [
+        { id: "PC-R1", etiqueta: "PC-R1", posicionM: r1, recorridoM: r(lReg / 3, 2) },
+        { id: "PC-R2", etiqueta: "PC-R2", posicionM: r2, recorridoM: r((2 * lReg) / 3, 2) },
+        { id: "PC-R3", etiqueta: "Base (PC-R3)", posicionM: Ltot, recorridoM: lReg }
+      ];
+      segmentosRegreso = [
+        { id: "R1", sentido: "regreso", desde: "Parada", hasta: "PC-R1", nombre: "Parada → PC-R1", desdeM: sP, hastaM: r1, recDesdeM: 0, recHastaM: r(lReg / 3, 2), color: PALETA_LINEAL.R1 },
+        { id: "R2", sentido: "regreso", desde: "PC-R1", hasta: "PC-R2", nombre: "PC-R1 → PC-R2", desdeM: r1, hastaM: r2, recDesdeM: r(lReg / 3, 2), recHastaM: r((2 * lReg) / 3, 2), color: PALETA_LINEAL.R2 },
+        { id: "R3", sentido: "regreso", desde: "PC-R2", hasta: "Base (PC-R3)", nombre: "PC-R2 → Base", desdeM: r2, hastaM: Ltot, recDesdeM: r((2 * lReg) / 3, 2), recHastaM: lReg, color: PALETA_LINEAL.R3 }
+      ];
+    }
 
     return {
       paradaS: sP, largoTotalM: Ltot, largoIda: lIda, largoRegreso: lReg,
       pcsIda: pcsIda, segmentosIda: segmentosIda,
-      pcsRegreso: pcsRegreso, segmentosRegreso: segmentosRegreso
+      pcsRegreso: pcsRegreso, segmentosRegreso: segmentosRegreso,
+      plan: plan
     };
+  }
+
+  /* Regla de segmentación adaptativa (simétrica): con una parada en d sobre una pista de largo L,
+   * la ida mide d y el regreso L − d. Un tramo < 2,0 m no se subdivide (1 segmento directo, sin PC
+   * intermedios): en tramos tan cortos la deriva odométrica es despreciable. El otro tramo conserva I1–I3 / R1–R3. */
+  function planTramos(paradaS, largoTotalM) {
+    var Ltot = r(Math.max(1.0, Number(largoTotalM) || 9.0), 2);
+    var sP = r(clamp(Number(paradaS) || (Ltot / 2), 0.3, Ltot - 0.3), 2);
+    var U = C.UMBRAL_TRAMO_MIN_M;
+    function f2(x) { return x.toFixed(2).replace(".", ","); }
+    var uTxt = U.toFixed(1).replace(".", ",");
+    function tramo(nombre, genero, largo, ids) {
+      var directo = largo < U - 1e-9;
+      return {
+        largo: r(largo, 2), directo: directo, segmentos: directo ? 1 : 3,
+        texto: directo
+          ? nombre + " direct" + genero + " (" + f2(largo) + " m < " + uTxt + " m) · sin subdivisión"
+          : nombre + " segmentad" + genero + " " + ids + " (" + f2(largo) + " m ≥ " + uTxt + " m)"
+      };
+    }
+    var ida = tramo("Ida", "a", sP, "I1–I3"), regreso = tramo("Retorno", "o", Ltot - sP, "R1–R3");
+    return { umbralM: U, paradaS: sP, largoTotalM: Ltot, ida: ida, regreso: regreso, reglaAplicada: ida.directo || regreso.directo };
   }
 
   function segmentoLinealDe(sM, paradaS, sentido, largoTotalM) {
     var Ltot = Math.max(1.0, Number(largoTotalM) || 9.0);
     var sP = clamp(Number(paradaS) || (Ltot / 2), 0.3, Ltot - 0.3);
+    var U = C.UMBRAL_TRAMO_MIN_M;
     if (sentido === "regreso" || sM >= sP + 1e-6) {
       var lReg = Math.max(0.3, Ltot - sP);
+      if (lReg < U - 1e-9) return "R1"; /* retorno directo: 1 solo segmento */
       var u = Math.max(0, sM - sP);
       if (u < lReg / 3 - 1e-6) return "R1";
       if (u < (2 * lReg) / 3 - 1e-6) return "R2";
       return "R3";
     }
+    if (sP < U - 1e-9) return "I1"; /* ida directa: 1 solo segmento */
     if (sM < sP / 3 - 1e-6) return "I1";
     if (sM < (2 * sP) / 3 - 1e-6) return "I2";
     return "I3";
@@ -753,6 +793,7 @@
       segmentosRegreso: calc.segmentosRegreso,
       pcsIda: calc.pcsIda,
       pcsRegreso: calc.pcsRegreso,
+      plan: calc.plan,
       muestras: [],
       completo: false,
       tFinS: 0
@@ -817,8 +858,8 @@
         yaw_deg: r(ang, 1), omega_dps: 0, v_ms: vel, pwm_izq: 0.72, pwm_der: 0.72, final: false
       }, "regreso");
     }
-    /* Asegura al menos 1 muestra en cada tercio de regreso aunque lReg sea corto */
-    [lin.segmentosRegreso[0], lin.segmentosRegreso[1]].forEach(function (sg) {
+    /* Asegura al menos 1 muestra en cada segmento de regreso (el último lo cubre la muestra final en Base) */
+    lin.segmentosRegreso.slice(0, -1).forEach(function (sg) {
       var sMed = r((sg.desdeM + sg.hastaM) / 2, 3);
       if (!lin.muestras.some(function (m) { return m.seg === sg.id; })) {
         pt = trazado ? trazado.puntoEn(sMed) : { x: sMed, y: 0 };
@@ -846,8 +887,8 @@
     lin.completo = true;
     lin.sentidoActual = "regreso";
     lin.tFinS = r(L / vel, 2);
-    registrarEvento(est, "REESCANEO_LINEAL_COMPLETO", "R3", L,
-      "Re-escaneo continuo completo: Ida I1–I3 (" + lin.largoIda.toFixed(2) + " m) + Regreso R1–R3 (" + lin.largoRegreso.toFixed(2) + " m) = " + L.toFixed(2) + " m · confirmación del receptor habilitada");
+    registrarEvento(est, "REESCANEO_LINEAL_COMPLETO", lin.segmentosRegreso[lin.segmentosRegreso.length - 1].id, L,
+      "Re-escaneo continuo completo: " + lin.plan.ida.texto + " + " + lin.plan.regreso.texto + " = " + L.toFixed(2) + " m · confirmación del receptor habilitada");
     return lin;
   }
 
@@ -916,6 +957,7 @@
     quitarParada: quitarParada,
     calcularRutaLineal: calcularRutaLineal,
     segmentoLinealDe: segmentoLinealDe,
+    planTramos: planTramos,
     confirmarFijarYReescanear: confirmarFijarYReescanear,
     iniciarReescaneoLineal: iniciarReescaneoLineal,
     registrarMuestraLineal: registrarMuestraLineal,
