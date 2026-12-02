@@ -826,17 +826,35 @@
     grid-template-columns: 1fr
   }
 
-  /* ---- Manejo en el celular (modo Manual): mando de dos pulgares arriba de la consola, sin scroll ----
+  /* ---- Manejo en el celular (modo Manual): mando COMPACTO de una fila, para que el robot ocupe la pantalla ----
      Es el mismo D-pad único de Velocidad · Dir. (no hay D-pad flotante sobre el visor 3D):
-     ◀ ▶ a la izquierda (girar) · ■ al centro (frenar) · ▲ ▼ a la derecha (avanzar / retroceder). */
+     ◀ ▶ (girar, pulgar izquierdo) · ■ (frenar) · ▲ ▼ (avanzar / retroceder, pulgar derecho) + una línea con Vel. y PWM. */
   body[data-modo="manual"] .p02-sim>.hw-panel[data-sheet="expandido"] {
-    height: 256px; /* mando + velocidad; el resto de la consola sigue con scroll dentro de la hoja */
+    height: 138px; /* barra + mando + velocidad; el resto de la consola sigue con scroll dentro de la hoja */
     min-height: 0;
     max-height: 62%
   }
 
+  body[data-modo="manual"] .p02-sim>.hw-panel[data-sheet="expandido"] .p02-sheet-handle {
+    height: 24px;
+    padding: 2px 12px
+  }
+
+  body[data-modo="manual"] .p02-sim>.hw-panel[data-sheet="expandido"] .p02-sheet-lbl {
+    font-size: 10px
+  }
+
   body[data-modo="manual"] .p02-sim>.hw-panel[data-sheet="expandido"] .hw-panel-head {
     display: none
+  }
+
+  body[data-modo="manual"] .p02-sim>.hw-panel[data-sheet="expandido"] .hw-consolas {
+    padding: 2px 6px 8px
+  }
+
+  body[data-modo="manual"] .p02-sim #hw-card-motores {
+    padding: 6px;
+    gap: 5px
   }
 
   body[data-modo="manual"] .p02-sim #hw-card-motores>* {
@@ -844,26 +862,32 @@
   }
 
   body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-card-head {
-    order: 0
+    display: none
   }
 
   body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-dpad-grid {
     order: 1;
-    grid-template-columns: repeat(2, minmax(56px, 66px)) minmax(56px, 70px) minmax(56px, 66px);
-    grid-template-rows: repeat(2, 46px);
-    grid-template-areas: "l r s u" "l r s d";
-    gap: 8px;
-    margin: 2px 0 4px
+    grid-template-columns: repeat(2, minmax(48px, 1fr)) minmax(52px, 1.15fr) repeat(2, minmax(48px, 1fr));
+    grid-template-rows: 48px;
+    grid-template-areas: "l r s u d";
+    gap: 6px;
+    margin: 0
   }
 
   body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-dpad-grid .dp {
-    min-height: 46px;
-    font-size: 22px;
-    border-radius: 14px
+    min-height: 48px;
+    font-size: 20px;
+    border-radius: 12px
   }
 
   body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-metrics-row {
-    order: 2
+    order: 2;
+    gap: 6px
+  }
+
+  body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-metrics-row .hw-metric {
+    padding: 3px 8px;
+    min-height: 0
   }
 }
 
