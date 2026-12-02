@@ -591,7 +591,7 @@ prueba('manejo en el celular: mando compacto de dos pulgares arriba de la consol
   const app = leerAqui('app.html');
   const movil = css.slice(css.indexOf('Manejo en el celular'));
   assert.ok(movil.length > 100, 'bloque móvil del mando');
-  assert.ok(/body\[data-modo="manual"\] \.p02-sim #hw-card-motores>\.hw-dpad-grid \{[^}]*order: 1;[^}]*grid-template-areas: "l r s u d"/.test(movil), 'mando compacto de una fila ◀ ▶ ■ ▲ ▼ arriba de la tarjeta');
+  assert.ok(/\n  \.p02-sim #hw-card-motores>\.hw-dpad-grid \{[^}]*order: 1;[^}]*grid-template-areas: "l r s u d"/.test(movil), 'mando compacto de una fila ◀ ▶ ■ ▲ ▼ arriba de la tarjeta, en Auto y en Manual (también desde ESP32)');
   assert.ok(/\.hw-dpad-grid \.dp \{[^}]*min-height: 48px/.test(movil), 'botones de 48 px para el pulgar');
   assert.ok(/data-sheet="expandido"\] \{[^}]*height: 138px/.test(movil), 'hoja compacta: el robot ocupa la mayor parte de la pantalla');
   assert.ok(css.indexOf('Manejo en el celular') > css.indexOf('@media (max-width:768px)'), 'solo en el celular');

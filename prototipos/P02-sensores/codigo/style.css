@@ -857,15 +857,20 @@
     gap: 5px
   }
 
-  body[data-modo="manual"] .p02-sim #hw-card-motores>* {
+  /* mando compacto en TODOS los modos del celular (también al abrir la consola desde ESP32 o Tracción en Auto) */
+  .p02-sim #hw-card-motores>* {
     order: 3
+  }
+
+  .p02-sim #hw-card-motores>.hw-card-head {
+    order: 0
   }
 
   body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-card-head {
     display: none
   }
 
-  body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-dpad-grid {
+  .p02-sim #hw-card-motores>.hw-dpad-grid {
     order: 1;
     grid-template-columns: repeat(2, minmax(48px, 1fr)) minmax(52px, 1.15fr) repeat(2, minmax(48px, 1fr));
     grid-template-rows: 48px;
@@ -874,18 +879,18 @@
     margin: 0
   }
 
-  body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-dpad-grid .dp {
+  .p02-sim #hw-card-motores>.hw-dpad-grid .dp {
     min-height: 48px;
     font-size: 20px;
     border-radius: 12px
   }
 
-  body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-metrics-row {
+  .p02-sim #hw-card-motores>.hw-metrics-row {
     order: 2;
     gap: 6px
   }
 
-  body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-metrics-row .hw-metric {
+  .p02-sim #hw-card-motores>.hw-metrics-row .hw-metric {
     padding: 3px 8px;
     min-height: 0
   }
