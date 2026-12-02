@@ -354,6 +354,212 @@
   color: #0b6152
 }
 
+/* ESP32 (cerebro): registro del viaje + consola en vivo. Solo al enfocar el ESP32 (no está en la vista general) */
+.p02-sim .hw-panel:not([data-foco-card="esp32"]) #hw-card-esp32 {
+  display: none !important
+}
+
+.p02-sim .hw-card-esp32 .esp-nota {
+  margin: 0;
+  font: 500 12px/1.4 var(--tg-font-sans, sans-serif);
+  color: var(--tg-dark-text-muted, #94A3B8)
+}
+
+.p02-sim .hw-card-esp32 .esp-h {
+  margin: 4px 0 0;
+  font: 700 10.5px/1.2 var(--tg-font-mono, monospace);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--tg-dark-accent, #00F2FE)
+}
+
+.p02-sim .esp-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px
+}
+
+.p02-sim .esp-kpi {
+  background: var(--tg-dark-bg, #10141A);
+  border: 1px solid var(--tg-dark-border, #242933);
+  border-radius: 8px;
+  padding: 6px 8px;
+  min-width: 0
+}
+
+.p02-sim .esp-kpi small {
+  display: block;
+  font: 700 9.5px/1.2 var(--tg-font-mono, monospace);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--tg-dark-text-muted, #94A3B8)
+}
+
+.p02-sim .esp-kpi strong {
+  display: block;
+  font: 700 17px/1.25 var(--tg-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--tg-dark-text-strong, #E0FDFF)
+}
+
+.p02-sim .esp-kpi strong small {
+  display: inline;
+  margin-left: 3px;
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0
+}
+
+.p02-sim .esp-kpi em {
+  display: block;
+  font: 500 10px/1.3 var(--tg-font-mono, monospace);
+  font-style: normal;
+  color: var(--tg-dark-text-muted, #94A3B8);
+  overflow-wrap: anywhere
+}
+
+.p02-sim .esp-perfil {
+  margin: 0;
+  background: var(--tg-dark-bg, #10141A);
+  border: 1px solid var(--tg-dark-border, #242933);
+  border-radius: 8px;
+  padding: 6px 8px 4px
+}
+
+.p02-sim .esp-perfil-tit {
+  font: 700 10px/1.2 var(--tg-font-mono, monospace);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--tg-dark-accent, #00F2FE);
+  margin-bottom: 2px
+}
+
+.p02-sim .esp-perfil svg {
+  display: block;
+  width: 100%;
+  height: auto
+}
+
+.p02-sim .esp-perfil-ley {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  font: 500 9.5px/1.3 var(--tg-font-mono, monospace);
+  color: var(--tg-dark-text-muted, #94A3B8)
+}
+
+.p02-sim .esp-perfil-ley i {
+  display: inline-block;
+  width: 10px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: middle
+}
+
+.p02-sim .esp-perfil-ley i.ok { background: var(--tg-dark-ok, #34D399) }
+.p02-sim .esp-perfil-ley i.aviso { background: var(--tg-dark-warning-solid, #F59E0B) }
+.p02-sim .esp-perfil-ley i.fallo { background: var(--tg-dark-danger-solid, #EF4444) }
+.p02-sim .esp-perfil-ley i.acento { background: var(--tg-dark-accent, #00F2FE) }
+.p02-sim .esp-perfil-ley i.muted { background: var(--tg-dark-text-muted, #94A3B8) }
+
+.p02-sim .esp-acciones {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px
+}
+
+.p02-sim .esp-datos {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--tg-dark-border, #242933);
+  border-radius: 8px;
+  background: var(--tg-dark-bg, #10141A)
+}
+
+.p02-sim .esp-datos[hidden] { display: none }
+
+.p02-sim .esp-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font: 500 10.5px/1.3 var(--tg-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--tg-dark-text, #CBD5E1)
+}
+
+.p02-sim .esp-tabla th,
+.p02-sim .esp-tabla td {
+  padding: 4px 5px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid rgba(51, 65, 85, .6)
+}
+
+.p02-sim .esp-tabla th {
+  position: sticky;
+  top: 0;
+  background: var(--tg-dark-raised, #20252D);
+  color: var(--tg-dark-text-muted, #94A3B8);
+  font-size: 9.5px;
+  text-transform: uppercase
+}
+
+.p02-sim .esp-tabla td:first-child,
+.p02-sim .esp-tabla th:first-child { text-align: center; color: var(--tg-dark-accent, #00F2FE) }
+
+.p02-sim .esp-vivo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px
+}
+
+.p02-sim .esp-vivo-g {
+  background: var(--tg-dark-bg, #10141A);
+  border: 1px solid var(--tg-dark-border, #242933);
+  border-radius: 8px;
+  padding: 6px 8px;
+  min-width: 0
+}
+
+.p02-sim .esp-vivo-g small {
+  display: block;
+  font: 700 9px/1.25 var(--tg-font-mono, monospace);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--tg-dark-text-muted, #94A3B8);
+  margin-bottom: 3px
+}
+
+.p02-sim .esp-vivo-g strong {
+  display: block;
+  font: 700 12.5px/1.3 var(--tg-font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--tg-dark-text-strong, #E0FDFF);
+  overflow-wrap: anywhere
+}
+
+.p02-sim .esp-tcrt {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px
+}
+
+.p02-sim .esp-tcrt span {
+  text-align: center;
+  font: 700 11px/1 var(--tg-font-mono, monospace);
+  padding: 5px 0;
+  border-radius: 6px;
+  border: 1px solid #475569;
+  color: #64748b;
+  background: var(--tg-dark-raised, #20252D)
+}
+
+.p02-sim .esp-tcrt span.on {
+  background: #0f9d84;
+  border-color: #5eead4;
+  color: #fff
+}
+
 /* Panel lateral enfocado por componente: muestra únicamente la consola seleccionada */
 .p02-sim .hw-panel[data-foco-activo="1"] .hw-consolas {
   grid-template-columns: 1fr
@@ -366,7 +572,8 @@
 .p02-sim .hw-panel[data-foco-card="hcsr04"] #hw-card-hcsr04,
 .p02-sim .hw-panel[data-foco-card="tcrt5000"] #hw-card-tcrt5000,
 .p02-sim .hw-panel[data-foco-card="motores"] #hw-card-motores,
-.p02-sim .hw-panel[data-foco-card="mpu6050"] #hw-card-mpu6050 {
+.p02-sim .hw-panel[data-foco-card="mpu6050"] #hw-card-mpu6050,
+.p02-sim .hw-panel[data-foco-card="esp32"] #hw-card-esp32 {
   display: grid;
   grid-column: 1 / -1;
   order: -2

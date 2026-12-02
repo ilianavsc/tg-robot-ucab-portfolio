@@ -11,6 +11,7 @@ import {crearMundo} from './mundo.js';
 import {R, VMAX} from './model.js';
 import {MANUAL} from './demo.js';
 import {buildRobot, RW} from './robot.js';
+import * as REG from './registro_esp32.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -559,7 +560,7 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
   }).join('');
   const hwFicha = $('#hw-ficha');
   const hwPanel = $('#hw-panel');
-  const CONSOLA_COMP = {tcrt: 'tcrt5000', us: 'hcsr04', us_front: 'hcsr04', us_rear: 'hcsr04', mpu: 'mpu6050', traccion: 'motores', esp32: 'motores', bateria: null};
+  const CONSOLA_COMP = {tcrt: 'tcrt5000', us: 'hcsr04', us_front: 'hcsr04', us_rear: 'hcsr04', mpu: 'mpu6050', traccion: 'motores', esp32: 'esp32', bateria: null};
   const normalizaComp = (id) => (id === 'us_front' || id === 'us_rear' ? 'us' : id || null);
   const sincronizarFocoPanel = (id) => {
     if (!hwPanel) return;
@@ -600,6 +601,10 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
     const consolaSel = ui.sel ? CONSOLA_COMP[ui.sel] : null;
     if (!desdePanel && S && (S.get().foco !== focoEstado || S.get().seleccion !== consolaSel)) S.set({foco: focoEstado, seleccion: consolaSel}, 'circuito-ui');
     if (ui.sel === 'us' && $('#hw-panel-titulo')) $('#hw-panel-titulo').textContent = 'Enfocado · HC-SR04P · Radar dual';
+    if (ui.sel === 'esp32') {
+      filasEsp = -1;
+      refrescarEsp32(true);
+    }
     if (ui.sel) {
       enfocarCamara(ui.sel);
       if (esMovil() && (ui.sheet || 'cerrado') === 'cerrado') ponSheet('preview');
@@ -840,6 +845,77 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
   let acPub = 0;
   let vPrev = 0;
   let aLong = 0;
+  // ---------------------------------------------------------------- ESP32: registro del viaje (una muestra cada 2 s)
+  const registro = REG.crearRegistro();
+  const imuUlt = {pitch: 0, roll: 0};
+  const lecturaEsp = () => ({
+    encendido: ui.encendido, x: est.x, z: est.z, th: est.th, v: est.v, sens: est.sens,
+    frente: est.frente, atras: est.atras, pitch: imuUlt.pitch, roll: imuUlt.roll,
+    pwmIzq: est.pwm.izq || 0, pwmDer: est.pwm.der || 0,
+  });
+  const leerColor = (v, resp) => (getComputedStyle(document.documentElement).getPropertyValue(v) || '').trim() || resp;
+  let COL_ESP = null;
+  let filasEsp = -1;
+  const fmtEsp = (x, d) => Number(x).toFixed(d).replace('.', ',');
+  const espVisible = () => Boolean(hwPanel && hwPanel.dataset.focoCard === 'esp32');
+  const refrescarEsp32 = (forzar = false) => {
+    if (!espVisible() && !forzar) return;
+    if (!COL_ESP) {
+      COL_ESP = {
+        ok: leerColor('--tg-dark-ok', '#34D399'), aviso: leerColor('--tg-dark-warning-solid', '#F59E0B'),
+        fallo: leerColor('--tg-dark-danger-solid', '#EF4444'), acento: leerColor('--tg-dark-accent', '#00F2FE'),
+        muted: leerColor('--tg-dark-text-muted', '#94A3B8'), fondo: leerColor('--tg-dark-raised', '#20252D'),
+      };
+    }
+    const rs = REG.resumen(registro);
+    const badge = $('#esp-estado');
+    if (badge) {
+      badge.textContent = !rs.muestras ? 'SIN INICIAR' : (ui.encendido ? 'REGISTRANDO' : 'EN PAUSA');
+      badge.className = 'hw-badge' + (ui.encendido && rs.muestras ? ' ok' : (rs.muestras ? ' aviso' : ''));
+    }
+    $('#esp-kpi-n').textContent = String(rs.muestras);
+    $('#esp-kpi-d').innerHTML = fmtEsp(rs.distanciaM, 2) + '<small>m</small>';
+    $('#esp-kpi-t').innerHTML = fmtEsp(rs.tiempoS, 1) + '<small>s</small>';
+    $('#esp-kpi-t-det').textContent = ui.encendido ? 'registrando' : (rs.muestras ? 'en pausa' : 'robot apagado');
+    $('#esp-kpi-v').innerHTML = fmtEsp(rs.velMediaMs, 2) + '<small>m/s</small>';
+    if (filasEsp !== rs.muestras) {
+      $('#esp-perfil-svg').innerHTML = REG.perfilSvg(registro, COL_ESP);
+      pintarTablaEsp();
+      filasEsp = rs.muestras;
+    }
+    /* consola de sensores en vivo */
+    $$('#esp-tcrt span').forEach((el, i) => el.classList.toggle('on', Boolean(est.sens && est.sens[i])));
+    const cmTxt = (m) => (Number.isFinite(m) ? Math.round(m * 100) + ' cm' : 'sin eco');
+    $('#esp-us').textContent = cmTxt(est.frente) + ' / ' + cmTxt(est.atras);
+    let yaw = ((est.th * 180) / Math.PI) % 360;
+    if (yaw < 0) yaw += 360;
+    $('#esp-imu').textContent = fmtEsp(yaw, 0) + '° / ' + fmtEsp(imuUlt.pitch, 1) + '° / ' + fmtEsp(imuUlt.roll, 1) + '°';
+    $('#esp-mov').textContent = fmtEsp(Math.abs(ui.encendido ? est.v : 0), 2) + ' m/s · ' + Math.round((est.pwm.izq || 0) * 100) + ' / ' + Math.round((est.pwm.der || 0) * 100) + ' %';
+  };
+  const pintarTablaEsp = () => {
+    const datos = $('#esp-datos');
+    if (!datos || datos.hidden) return;
+    const ms = registro.muestras;
+    const usTxt = (c) => (c === null ? 'sin eco' : fmtEsp(c, 0));
+    $('#esp-filas').innerHTML = ms.length
+      ? ms.map((m) => '<tr><td>' + m.n + '</td><td>' + fmtEsp(m.t_s, 1) + '</td><td>' + fmtEsp(m.s_m, 2) + '</td><td>' + m.tcrt.join('') +
+        '</td><td>' + usTxt(m.frente_cm) + ' / ' + usTxt(m.atras_cm) + '</td><td>' + fmtEsp(m.yaw_deg, 0) + '°</td><td>' + fmtEsp(m.v_ms, 2) + '</td></tr>').join('')
+      : '<tr><td colspan="7">Sin muestras todavía.</td></tr>';
+  };
+  const bEspDatos = $('#esp-btn-datos');
+  if (bEspDatos) bEspDatos.addEventListener('click', () => {
+    const datos = $('#esp-datos');
+    datos.hidden = !datos.hidden;
+    bEspDatos.setAttribute('aria-expanded', String(!datos.hidden));
+    bEspDatos.textContent = datos.hidden ? '🔍 Ver datos exactos' : '✕ Ocultar datos';
+    pintarTablaEsp();
+  });
+  const bEspLimpiar = $('#esp-btn-limpiar');
+  if (bEspLimpiar) bEspLimpiar.addEventListener('click', () => {
+    REG.reiniciar(registro);
+    filasEsp = -1;
+    refrescarEsp32(true);
+  });
   const direccionDe = () => {
     if (!ui.encendido || (Math.abs(est.v) < 0.02 && Math.abs(est.w) < 0.3)) return 'DETENIDO';
     if (Math.abs(est.w) > 1.2 && Math.abs(est.v) < 0.15) return est.w > 0 ? 'IZQUIERDA' : 'DERECHA';
@@ -872,6 +948,11 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
       rollDeg: Math.max(-6, Math.min(6, (aLat / g) * 57.3 * 0.35)),
       acelG: Math.hypot(1, aLong / g, aLat / g),
     });
+    const mpu = S.get().mpu6050;
+    if (mpu) {
+      imuUlt.pitch = mpu.pitchDeg || 0;
+      imuUlt.roll = mpu.rollDeg || 0;
+    }
   }
   // consolas → circuito: lo inyectado se aplica a la física de la demo y el 3D reacciona al instante
   let desvioAplicado = 0;
@@ -1152,6 +1233,7 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
       while (acPaso >= PASO) {
         demo.paso(PASO);
         animar(PASO);
+        REG.tick(registro, PASO, lecturaEsp());
         acPaso -= PASO;
       }
     }
@@ -1197,6 +1279,7 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
         acRefresco = 0;
         refrescaTira();
         refrescaFicha();
+        refrescarEsp32();
       }
     } else {
       refrescaTira();

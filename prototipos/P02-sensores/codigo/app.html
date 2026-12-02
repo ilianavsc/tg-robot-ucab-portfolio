@@ -280,6 +280,45 @@
         </div>
       </article>
 
+      <!-- 5 · ESP32 (cerebro): registro del viaje + consola de sensores en vivo (como el primer escaneo de P05).
+           Solo se ve al enfocar el ESP32; no repite los controles de Velocidad · Dir. -->
+      <article class="hw-card hw-card-esp32" id="hw-card-esp32" data-card="esp32" aria-labelledby="hw-tit-esp32">
+        <div class="hw-card-head">
+          <button type="button" class="hw-card-title" id="hw-tit-esp32" data-foco="esp32">ESP32 · Registro y consola</button>
+          <span class="hw-badge" id="esp-estado">SIN INICIAR</span>
+        </div>
+        <p class="esp-nota">El ESP32 es el cerebro: recibe TCRT5000, HC-SR04P, MPU-6050 y encoders, y guarda una muestra cada 2 s.</p>
+        <h4 class="esp-h">1 · Registro del viaje</h4>
+        <div class="esp-kpis" aria-label="Resumen del viaje">
+          <div class="esp-kpi"><small>Muestras</small><strong id="esp-kpi-n">0</strong><em>1 cada 2 s</em></div>
+          <div class="esp-kpi"><small>Distancia</small><strong id="esp-kpi-d">0,00<small>m</small></strong><em id="esp-kpi-d-det">recorrida</em></div>
+          <div class="esp-kpi"><small>Tiempo</small><strong id="esp-kpi-t">0,0<small>s</small></strong><em id="esp-kpi-t-det">robot apagado</em></div>
+          <div class="esp-kpi"><small>Velocidad</small><strong id="esp-kpi-v">0,00<small>m/s</small></strong><em>media del viaje</em></div>
+        </div>
+        <figure class="esp-perfil">
+          <figcaption class="esp-perfil-tit">Perfil del recorrido · TCRT5000 y paredes</figcaption>
+          <svg id="esp-perfil-svg" viewBox="0 0 320 124" role="img" aria-label="Perfil del recorrido: estabilidad sobre la línea (TCRT5000) y paredes (HC-SR04P) a lo largo de la distancia recorrida"></svg>
+          <div class="esp-perfil-ley"><span><i class="ok"></i>TCRT centrada</span><span><i class="aviso"></i>corrigiendo</span><span><i class="fallo"></i>sin línea</span><span><i class="acento"></i>pared F</span><span><i class="muted"></i>pared A</span></div>
+        </figure>
+        <div class="esp-acciones">
+          <button type="button" class="hw-mini-btn" id="esp-btn-datos" aria-expanded="false" aria-controls="esp-datos">🔍 Ver datos exactos</button>
+          <button type="button" class="hw-mini-btn aviso" id="esp-btn-limpiar">♻ Limpiar registro</button>
+        </div>
+        <div class="esp-datos" id="esp-datos" hidden>
+          <table class="esp-tabla">
+            <thead><tr><th>#</th><th>t (s)</th><th>s (m)</th><th>TCRT</th><th>F / A (cm)</th><th>Yaw</th><th>v (m/s)</th></tr></thead>
+            <tbody id="esp-filas"><tr><td colspan="7">Sin muestras todavía.</td></tr></tbody>
+          </table>
+        </div>
+        <h4 class="esp-h">2 · Consola de sensores en vivo</h4>
+        <div class="esp-vivo">
+          <div class="esp-vivo-g"><small>Línea · 4 × TCRT5000</small><div class="esp-tcrt" id="esp-tcrt"><span>S1</span><span>S2</span><span>S3</span><span>S4</span></div></div>
+          <div class="esp-vivo-g"><small>HC-SR04P frontal / trasero</small><strong id="esp-us">— / —</strong></div>
+          <div class="esp-vivo-g"><small>MPU-6050 · yaw / pitch / roll</small><strong id="esp-imu">—</strong></div>
+          <div class="esp-vivo-g"><small>Velocidad · PWM izq / der</small><strong id="esp-mov">—</strong></div>
+        </div>
+      </article>
+
       <!-- Ficha técnica compacta del componente enfocado (la llena el simulador; va justo debajo de su consola) -->
       <section class="hw-ficha" id="hw-ficha" aria-live="polite" hidden></section>
     </div>

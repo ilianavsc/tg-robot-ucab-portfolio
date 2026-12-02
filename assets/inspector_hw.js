@@ -49,7 +49,7 @@
   var SALUDES = ['normal', 'advertencia', 'fallo'];
   var CONSOLAS = ['hcsr04', 'tcrt5000', 'motores', 'mpu6050'];
   // pieza del robot (tira / 3D) → consola que la representa
-  var CONSOLA_DE = {tcrt: 'tcrt5000', us_front: 'hcsr04', us_rear: 'hcsr04', mpu: 'mpu6050', traccion: 'motores', esp32: null, bateria: null};
+  var CONSOLA_DE = {tcrt: 'tcrt5000', us_front: 'hcsr04', us_rear: 'hcsr04', mpu: 'mpu6050', traccion: 'motores', esp32: 'esp32', bateria: null}; // ESP32: su propia consola (registro + sensores en vivo)
   var PIEZA_DE = {hcsr04: 'us_front', tcrt5000: 'tcrt', motores: 'traccion', mpu6050: 'mpu'};
   var NOMBRES = {tcrt: 'TCRT5000 ×4', us_front: 'HC-SR04P frontal', us_rear: 'HC-SR04P trasero', esp32: 'ESP32 móvil', mpu: 'MPU-6050', traccion: 'Tracción + chasis PLA', bateria: 'Batería 3S'};
 

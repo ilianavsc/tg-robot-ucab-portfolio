@@ -10,6 +10,7 @@ import { LIMITES, MANUAL, crearDemo } from './demo.js';
 import { R, VMAX, dutyPara, encoderHz } from './model.js';
 import { CINTA, GEO, OBSTACULOS, crearRuta, lineaSensores, ultrasonido, zonaDe } from './ruta.js';
 import { FICHAS, ORDEN, ORDEN_TIRA } from './fichas.js';
+import * as REG from './registro_esp32.js';
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 let ok = 0;
@@ -569,7 +570,7 @@ prueba('UX P02: barra superior limpia, menús agrupados, D-pad solo en manual, p
   // 3. Panel enfocado por componente + botón Ver todas (4)
   assert.ok(app.includes('id="hw-foco-cerrar"') && app.includes('Ver todas (4)'), 'botón Ver todas (4) en encabezado del panel');
   assert.ok(/\.hw-panel\[data-foco-activo="1"\]\s+\.hw-card\s*\{\s*display\s*:\s*none/.test(css), 'oculta las demás consolas al enfocar');
-  assert.ok(main.includes("esp32: 'motores'") && main.includes('bateria: null') && main.includes('sincronizarFocoPanel'), 'mapeo de consolas incluyendo ESP32 y Batería');
+  assert.ok(main.includes("esp32: 'esp32'") && main.includes('bateria: null') && main.includes('sincronizarFocoPanel'), 'mapeo de consolas: ESP32 con su propia consola de datos, Batería sin consola');
   // 4. Tarjeta unificada HC-SR04P · Radar + consola de radar dual (frontal + trasero)
   assert.deepStrictEqual(ORDEN_TIRA, ['tcrt', 'us', 'esp32', 'mpu', 'traccion', 'bateria'], 'tira inferior unifica HC-SR04P en una sola tarjeta');
   assert.ok(FICHAS.us && FICHAS.us.corto === 'HC-SR04P · Radar' && FICHAS.us.consola.id === 'hcsr04', 'ficha unificada HC-SR04P');
@@ -647,6 +648,44 @@ prueba('pantalla completa (simulador.html): mismo orden de estilos que index.htm
   assert.ok(/\.p02-sim\{height:100vh;height:100svh;margin:0;/.test(plantilla), 'sin margen que genere scroll');
   const css = leerAqui('style.css');
   assert.ok(/data-sheet="expandido"\] \{[^}]*height: 138px;[^}]*flex: none/.test(css), 'la hoja del mando no se encoge');
+});
+
+prueba('ESP32: registro del viaje como el primer escaneo de P05 (una muestra cada 2 s, distancia integrada, solo con el robot encendido)', () => {
+  assert.strictEqual(REG.MUESTRA_S, 2);
+  const reg = REG.crearRegistro();
+  const l = {encendido: false, x: 0, z: 0, th: Math.PI / 2, v: 0.4, sens: [0, 1, 1, 0], frente: 0.73, atras: Infinity, pitch: 0.2, roll: -0.1, pwmIzq: 0.7, pwmDer: 0.68};
+  assert.strictEqual(REG.tick(reg, 1, l), 0, 'apagado: no registra');
+  assert.strictEqual(reg.muestras.length, 0);
+  l.encendido = true;
+  for (let i = 0; i < 600; i++) REG.tick(reg, 0.01, l); // 6 s a 0,4 m/s
+  assert.deepStrictEqual(reg.muestras.map((m) => m.t_s), [0, 2, 4, 6], 'puntos en t = 0, 2, 4 y 6 s');
+  const rs = REG.resumen(reg);
+  assert.strictEqual(rs.muestras, 4);
+  assert.ok(Math.abs(rs.distanciaM - 2.4) < 0.01 && Math.abs(rs.velMediaMs - 0.4) < 0.01, JSON.stringify(rs));
+  const m = reg.muestras[1];
+  assert.deepStrictEqual([m.tcrt.join(''), m.frente_cm, m.atras_cm, m.yaw_deg, m.pwm_izq], ['0110', 73, null, 90, 70], 'lectura de todas las piezas (sin eco = null)');
+  assert.ok(Math.abs(m.s_m - 0.8) < 0.01);
+  assert.strictEqual(REG.estabilidadTcrt([0, 1, 1, 0]), 2); assert.strictEqual(REG.estabilidadTcrt([1, 1, 0, 0]), 1); assert.strictEqual(REG.estabilidadTcrt([0, 0, 0, 0]), 0);
+  const svg = REG.perfilSvg(reg, {ok: '#0f0', aviso: '#fa0', fallo: '#f00', acento: '#0ff', muted: '#999', fondo: '#222'});
+  assert.ok(svg.includes('<rect') && svg.includes('TCRT') && svg.includes('pared'), 'perfil TCRT + paredes');
+  REG.reiniciar(reg);
+  assert.strictEqual(REG.resumen(reg).muestras, 0, 'limpiar registro');
+});
+
+prueba('ESP32 con su propia consola de datos (sin repetir los controles de Velocidad · Dir.); solo al enfocar el ESP32', () => {
+  const app = leerAqui('app.html');
+  const main = leerAqui('main.js');
+  const css = leerAqui('style.css');
+  const card = app.slice(app.indexOf('id="hw-card-esp32"'), app.indexOf('</article>', app.indexOf('id="hw-card-esp32"')));
+  assert.ok(card.length > 200, 'tarjeta del ESP32');
+  for (const id of ['esp-kpi-n', 'esp-kpi-d', 'esp-kpi-t', 'esp-kpi-v', 'esp-perfil-svg', 'esp-btn-datos', 'esp-btn-limpiar', 'esp-filas', 'esp-tcrt', 'esp-us', 'esp-imu', 'esp-mov']) assert.ok(card.includes('id="' + id + '"'), 'falta #' + id);
+  assert.ok(card.includes('Registro del viaje') && card.includes('Consola de sensores en vivo'));
+  assert.ok(!card.includes('data-dp=') && !card.includes('hw-in-vel'), 'sin D-pad ni consigna: no repite Velocidad · Dir.');
+  assert.ok(/:not\(\[data-foco-card="esp32"\]\) #hw-card-esp32 \{\s*display: none !important/.test(css), 'fuera de la vista general (4 consolas)');
+  assert.ok(/\[data-foco-card="esp32"\] #hw-card-esp32 \{/.test(css), 'visible al enfocar el ESP32');
+  assert.ok(/REG\.tick\(registro, PASO, lecturaEsp\(\)\)/.test(main), 'registra en el paso fijo de la física');
+  const hw = readFileSync(join(aqui, '../../../assets/inspector_hw.js'), 'utf8');
+  assert.ok(/esp32: 'esp32'/.test(hw), 'el estado central ordena la consola del ESP32 arriba de su ficha');
 });
 
 console.log(`\nP02 inspector: ${ok}/${ok} pruebas pasaron`);
