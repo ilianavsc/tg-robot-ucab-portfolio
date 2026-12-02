@@ -826,6 +826,46 @@
     padding: 4px 10px 12px;
     grid-template-columns: 1fr
   }
+
+  /* ---- Manejo en el celular (modo Manual): mando de dos pulgares arriba de la consola, sin scroll ----
+     Es el mismo D-pad único de Velocidad · Dir. (no hay D-pad flotante sobre el visor 3D):
+     ◀ ▶ a la izquierda (girar) · ■ al centro (frenar) · ▲ ▼ a la derecha (avanzar / retroceder). */
+  body[data-modo="manual"] .p02-sim>.hw-panel[data-sheet="expandido"] {
+    height: 256px; /* mando + velocidad; el resto de la consola sigue con scroll dentro de la hoja */
+    min-height: 0;
+    max-height: 62%
+  }
+
+  body[data-modo="manual"] .p02-sim>.hw-panel[data-sheet="expandido"] .hw-panel-head {
+    display: none
+  }
+
+  body[data-modo="manual"] .p02-sim #hw-card-motores>* {
+    order: 3
+  }
+
+  body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-card-head {
+    order: 0
+  }
+
+  body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-dpad-grid {
+    order: 1;
+    grid-template-columns: repeat(2, minmax(56px, 66px)) minmax(56px, 70px) minmax(56px, 66px);
+    grid-template-rows: repeat(2, 46px);
+    grid-template-areas: "l r s u" "l r s d";
+    gap: 8px;
+    margin: 2px 0 4px
+  }
+
+  body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-dpad-grid .dp {
+    min-height: 46px;
+    font-size: 22px;
+    border-radius: 14px
+  }
+
+  body[data-modo="manual"] .p02-sim #hw-card-motores>.hw-metrics-row {
+    order: 2
+  }
 }
 
 @media (prefers-reduced-motion:reduce) {

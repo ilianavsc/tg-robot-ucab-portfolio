@@ -171,7 +171,20 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
     if (tween.t >= 1) tween = null;
   };
 
+  // En el celular la hoja de sensores se superpone a la parte baja del visor 3D: la cámara se desplaza para que
+  // el robot quede centrado en la parte VISIBLE (arriba de la hoja). En escritorio no hay offset.
   const desplazaVista = () => {
+    const movil = window.matchMedia && window.matchMedia('(max-width: 768px)').matches;
+    const panel = document.getElementById('hw-panel');
+    if (movil && panel) {
+      const rc = canvas.getBoundingClientRect(), rp = panel.getBoundingClientRect();
+      const tapa = Math.max(0, Math.min(rc.bottom, rp.bottom) - Math.max(rc.top, rp.top));
+      if (tapa > 1 && rc.width > 0 && rc.height > 0) {
+        camera.setViewOffset(rc.width, rc.height, 0, tapa / 2, rc.width, rc.height);
+        camera.updateProjectionMatrix();
+        return;
+      }
+    }
     camera.clearViewOffset();
     camera.updateProjectionMatrix();
   };
@@ -354,6 +367,11 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
           : 'Consola completa · Toca para cerrar ▼';
     }
     refrescaSheetPreview();
+    // la altura de la hoja cambió: se recentra el robot en la parte visible del visor (tras el reflujo)
+    requestAnimationFrame(() => {
+      desplazaVista();
+      solicitarCuadro();
+    });
   };
   if (sheetHandle) {
     let sy0 = null;
@@ -406,7 +424,16 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
     if (m === 'manual') {
       if (ui.panelColapsado) ponPanelColapsado(false);
       abrirFicha('traccion');
-      if (esMovil()) ponSheet('expandido');
+      if (esMovil()) {
+        ponSheet('expandido');
+        // en el celular el mando queda arriba de la consola: se muestra desde el inicio, sin scroll
+        requestAnimationFrame(() => {
+          const lista = hwPanel && hwPanel.querySelector('.hw-consolas');
+          if (lista) lista.scrollTop = 0;
+          // pantallas bajas (p. ej. iPhone SE): la página se desplaza lo justo para que el mando entre en pantalla
+          if (hwPanel && hwPanel.getBoundingClientRect().bottom > window.innerHeight) hwPanel.scrollIntoView({block: 'end', behavior: 'smooth'});
+        });
+      }
     }
     aplicaEntrada();
   };

@@ -584,4 +584,21 @@ prueba('UX P02: barra superior limpia, menús agrupados, D-pad solo en manual, p
   assert.ok(main.includes('ponSheet') && main.includes('MOVIL_CHIP'), 'lógica Bottom Sheet y fichas compactas en móvil');
 });
 
+prueba('manejo en el celular: mando de dos pulgares arriba de la consola (mismo D-pad único), hoja a la medida y robot centrado en la parte visible', () => {
+  const css = leerAqui('style.css');
+  const main = leerAqui('main.js');
+  const app = leerAqui('app.html');
+  const movil = css.slice(css.indexOf('Manejo en el celular'));
+  assert.ok(movil.length > 100, 'bloque móvil del mando');
+  assert.ok(/body\[data-modo="manual"\] \.p02-sim #hw-card-motores>\.hw-dpad-grid \{[^}]*order: 1;[^}]*grid-template-areas: "l r s u" "l r s d"/.test(movil), 'mando ◀ ▶ · ■ · ▲ ▼ arriba de la tarjeta');
+  assert.ok(/\.hw-dpad-grid \.dp \{[^}]*min-height: 46px/.test(movil), 'botones grandes para el pulgar');
+  assert.ok(/data-sheet="expandido"\] \{[^}]*height: 256px/.test(movil), 'hoja a la medida del mando en Manual');
+  assert.ok(css.indexOf('Manejo en el celular') > css.indexOf('@media (max-width:768px)'), 'solo en el celular');
+  /* sigue siendo el D-pad único de Velocidad · Dir. (sin D-pad flotante sobre el visor) */
+  const zonaApp = app.slice(app.indexOf('<div class="app"'), app.indexOf('<aside class="hw-panel"'));
+  assert.ok(!zonaApp.includes('data-dp='), 'sin botones de manejo sobre el visor 3D');
+  assert.ok(/camera\.setViewOffset\(rc\.width, rc\.height, 0, tapa \/ 2, rc\.width, rc\.height\)/.test(main), 'la cámara centra el robot arriba de la hoja');
+  assert.ok(/hwPanel\.scrollIntoView\(\{block: 'end'/.test(main) && /lista\.scrollTop = 0/.test(main), 'el mando entra en pantalla al pasar a Manual');
+});
+
 console.log(`\nP02 inspector: ${ok}/${ok} pruebas pasaron`);
