@@ -234,8 +234,9 @@
 }
 
 /* Control direccional único integrado en la consola Velocidad · Dir. */
-.p02-sim .hw-dpad-grid{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,38px);grid-template-areas:". u ." "l s r" ". d .";gap:5px;justify-content:center;margin:2px 0;touch-action:none;user-select:none;-webkit-user-select:none}
-.p02-sim .hw-dpad-grid .dp{min-height:38px;padding:0;font-size:15px;font-weight:700;display:grid;place-items:center;border-radius:9px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+/* mando lineal (igual que en el celular): ◀ ▶ girar · ■ frenar · ▲ ▼ avanzar / retroceder */
+.p02-sim .hw-dpad-grid{display:grid;grid-template-columns:repeat(2,minmax(40px,64px)) minmax(44px,72px) repeat(2,minmax(40px,64px));grid-template-rows:42px;grid-template-areas:"l r s u d";gap:6px;justify-content:center;margin:2px 0;touch-action:none;user-select:none;-webkit-user-select:none}
+.p02-sim .hw-dpad-grid .dp{min-height:42px;padding:0;font-size:17px;font-weight:700;display:grid;place-items:center;border-radius:9px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .p02-sim .hw-dpad-grid .dp.on{background:var(--verde);border-color:#4ade80;color:#fff}
 .p02-sim .hw-dpad-grid .dp.stop{background:rgba(242,96,61,.22);border-color:#F2603D;color:#fca5a5}
 .p02-sim .hw-dpad-grid .dp.stop.on{background:#c23a1b;color:#fff}

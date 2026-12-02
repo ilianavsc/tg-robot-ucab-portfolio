@@ -688,4 +688,11 @@ prueba('ESP32 con su propia consola de datos (sin repetir los controles de Veloc
   assert.ok(/esp32: 'esp32'/.test(hw), 'el estado central ordena la consola del ESP32 arriba de su ficha');
 });
 
+prueba('Velocidad · Dir.: mando lineal ◀ ▶ ■ ▲ ▼ también en escritorio (igual que en el celular)', () => {
+  const css = leerAqui('style.css');
+  const base = css.slice(0, css.indexOf('@media'));
+  assert.ok(/\.p02-sim \.hw-dpad-grid\{[^}]*grid-template-areas:"l r s u d"/.test(base), 'una sola fila en la regla base');
+  assert.ok(!/\.p02-sim \.hw-dpad-grid\{[^}]*". u \."/.test(css), 'sin la cruz de 3×3');
+});
+
 console.log(`\nP02 inspector: ${ok}/${ok} pruebas pasaron`);
