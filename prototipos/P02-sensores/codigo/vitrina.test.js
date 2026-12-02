@@ -549,6 +549,7 @@ prueba('UX P02: barra superior limpia, menús agrupados, D-pad solo en manual, p
   assert.ok(!zonaApp.includes('id="dpad"') && !zonaApp.includes('class="dpad"'), 'sin D-pad flotante sobre el visor 3D');
   assert.ok(tarjetaMot.includes('id="dpad"') && tarjetaMot.includes('hw-dpad-grid'), 'D-pad único dentro de Velocidad · Dir.');
   assert.ok(main.includes("abrirFicha('traccion')") && main.includes('ponPanelColapsado(false)'), 'modo MANUAL abre y enfoca Velocidad · Dir.');
+  assert.ok(/abrirFicha\('traccion'\);[\s\S]{0,260}irA\('seguir'\);/.test(main), 'modo MANUAL: cámara «Seguir» detrás del robot, sin primer plano de la rueda');
   // 2b. Botón Posición inicial + reposicionarInicio() en demo.js
   assert.ok(barra.includes('id="b-pos-inicial"') && tarjetaMot.includes('id="b-pos-inicial-card"'), 'botón Posición inicial en barra y consola');
   const dRep = crearDemo({ encendido: true });

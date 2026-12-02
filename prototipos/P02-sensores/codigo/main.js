@@ -424,6 +424,9 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
     if (m === 'manual') {
       if (ui.panelColapsado) ponPanelColapsado(false);
       abrirFicha('traccion');
+      // para manejar, la cámara va DETRÁS del robot (vista «Seguir») y no en primer plano de la rueda:
+      // la consola de Tracción queda abierta, pero sin el zoom de enfocarCamara('traccion')
+      irA('seguir');
       if (esMovil()) {
         ponSheet('expandido');
         // en el celular el mando queda arriba de la consola: se muestra desde el inicio, sin scroll
