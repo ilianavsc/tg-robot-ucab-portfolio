@@ -199,8 +199,8 @@ prueba('el texto de la vitrina usa teach-and-repeat y no usa términos de otras 
 });
 
 // ---- interfaz: simulador 3D del circuito + panel oscuro integrado (consolas + ficha técnica)
-const leerAqui = (f) => readFileSync(join(aqui, f), 'utf8');
-const indexP02 = () => readFileSync(join(aqui, '../index.html'), 'utf8');
+const leerAqui = (f) => readFileSync(join(aqui, f), 'utf8').replace(/\r\n/g, '\n');
+const indexP02 = () => readFileSync(join(aqui, '../index.html'), 'utf8').replace(/\r\n/g, '\n');
 
 prueba('se restaura el simulador 3D del circuito: barra superior, D-Pad, tira de 7 piezas y etiquetas', () => {
   const app = leerAqui('app.html');
