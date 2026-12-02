@@ -636,4 +636,17 @@ prueba('teclado (W A S D, flechas, Espacio): maneja aunque el foco quede en un b
     assert.ok(main.includes(code + ": '" + dir + "'"), code + ' → ' + dir);
 });
 
+prueba('pantalla completa (simulador.html): mismo orden de estilos que index.html y llena el alto del celular', () => {
+  const build = leerAqui('construir.mjs');
+  const linea = build.split('\n').find((l) => l.startsWith('const css = '));
+  assert.ok(linea.indexOf('inspector_hw.css') < linea.indexOf('css3d'), 'inspector_hw.css antes que los estilos del 3D (como en index.html)');
+  const idx = readFileSync(join(aqui, '../index.html'), 'utf8');
+  assert.ok(idx.indexOf('inspector_hw.css') < idx.indexOf('inspector3d.css'), 'orden de referencia en index.html');
+  const plantilla = leerAqui('plantilla.html');
+  assert.ok(/@media \(max-width:768px\)\{\.p02-sim\{height:100vh;height:100svh;min-height:0;max-height:none\}\}/.test(plantilla), 'en el celular llena el alto visible');
+  assert.ok(/\.p02-sim\{height:100vh;height:100svh;margin:0;/.test(plantilla), 'sin margen que genere scroll');
+  const css = leerAqui('style.css');
+  assert.ok(/data-sheet="expandido"\] \{[^}]*height: 138px;[^}]*flex: none/.test(css), 'la hoja del mando no se encoge');
+});
+
 console.log(`\nP02 inspector: ${ok}/${ok} pruebas pasaron`);

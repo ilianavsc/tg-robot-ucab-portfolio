@@ -13,8 +13,10 @@
 <style>
 /* pantalla completa: el circuito 3D y el panel de consolas ocupan toda la ventana */
 html,body{margin:0;background:#dfe8e5;color:#14213D;font-family:var(--tg-font-sans)}
-.p02-sim{height:100vh;height:100svh;border:0;border-radius:0;box-shadow:none}
+.p02-sim{height:100vh;height:100svh;margin:0;border:0;border-radius:0;box-shadow:none}
 @media (max-width:900px){.p02-sim{height:auto}}
+/* celular: la pantalla completa llena el alto visible (sin franja vacía abajo) */
+@media (max-width:768px){.p02-sim{height:100vh;height:100svh;min-height:0;max-height:none}}
 </style>
 </head>
 <body>

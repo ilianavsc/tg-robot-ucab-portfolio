@@ -54,8 +54,10 @@ writeFileSync(indexRuta, index.slice(0, index.indexOf(ini) + ini.length) + '\n' 
 
 // …y en simulador.html, autocontenido
 const sinCierre = (t) => t.replace(/<\/script/gi, '<\\/script');
-// tokens (claros y oscuros) + componentes comunes de prototipos + estilos del 3D + panel de consolas
-const css = leer(join(aqui, 'fuentes.css')) + leer(join(raiz, 'assets', 'css', 'tokens.css')) + leer(join(raiz, 'assets', 'css', 'prototipos.css')) + css3d + leer(join(raiz, 'assets', 'css', 'inspector_hw.css'));
+// tokens (claros y oscuros) + componentes comunes de prototipos + panel de consolas + estilos del 3D.
+// Mismo orden que index.html (inspector_hw.css y DESPUÉS inspector3d.css): los ajustes del simulador ganan,
+// también los del celular (hoja inferior, mando compacto).
+const css = leer(join(aqui, 'fuentes.css')) + leer(join(raiz, 'assets', 'css', 'tokens.css')) + leer(join(raiz, 'assets', 'css', 'prototipos.css')) + leer(join(raiz, 'assets', 'css', 'inspector_hw.css')) + css3d;
 const html = leer(join(aqui, 'plantilla.html'))
   .replace('/*CSS*/', () => css)
   .replace('<!--APP-->', () => app)

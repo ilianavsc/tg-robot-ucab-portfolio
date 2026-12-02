@@ -833,7 +833,12 @@
   body[data-modo="manual"] .p02-sim>.hw-panel[data-sheet="expandido"] {
     height: 138px; /* barra + mando + velocidad; el resto de la consola sigue con scroll dentro de la hoja */
     min-height: 0;
-    max-height: 62%
+    max-height: 62%;
+    flex: none /* la hoja del mando nunca se encoge: si falta alto, cede el visor 3D */
+  }
+
+  body[data-modo="manual"] .p02-sim>.app {
+    min-height: 0
   }
 
   body[data-modo="manual"] .p02-sim>.hw-panel[data-sheet="expandido"] .p02-sheet-handle {
