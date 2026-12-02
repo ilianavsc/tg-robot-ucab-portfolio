@@ -209,7 +209,9 @@ prueba('se restaura el simulador 3D del circuito: barra superior, D-Pad, tira de
   for (const id of ['lienzo', 'guias', 'etiquetas', 'tira', 'dpad', 'pista-tocar', 'b-xray', 'b-etiq', 'b-vista', 'b-pausa', 'b-herramientas', 'b-ajustes']) assert.ok(app.includes(`id="${id}"`), `falta #${id}`);
   assert.ok(/data-modo="auto"/.test(app) && /data-modo="manual"/.test(app), 'Auto y Manual');
   for (const dp of ['arriba', 'izq', 'stop', 'der', 'abajo']) assert.ok(app.includes(`data-dp="${dp}"`), `D-Pad ${dp}`);
-  assert.ok(/ponEtiquetas\(true\)/.test(main), 'etiquetas encendidas en todos los tamaños');
+  assert.ok(/ponEtiquetas\(false\);/.test(main) && /etiquetas: false/.test(main), 'etiquetas 3D apagadas por defecto');
+  assert.ok(/ponPanelColapsado\(true\);/.test(main) && /id="b-sensores"[^>]*aria-expanded="false"/.test(app), 'panel Sensores cerrado por defecto');
+  assert.ok(/id="b-etiq"[^>]*aria-checked="false"\s+aria-pressed="false"/.test(app), 'botón Etiquetas 3D desmarcado al cargar');
   assert.ok(/crearMundo\(canvas, demo\.ruta, demo\.obstaculos\)/.test(main), 'escena del circuito ovalado con obstáculos');
   for (const n of ['TCRT5000 ×4', 'HC-SR04P frontal', 'HC-SR04P trasero', 'ESP32 móvil', 'MPU-6050', 'Tracción + chasis PLA', 'Batería 3S']) {
     assert.ok(ORDEN.some((id) => FICHAS[id].corto === n), `chip ${n}`);

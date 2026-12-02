@@ -58,7 +58,7 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
   const est = demo.est;
 
   // ---------------------------------------------------------------- estado de la interfaz
-  const ui = {encendido: false, pausa: true, xray: 0, xrayMeta: 0, etiquetas: true, mando: false, panelColapsado: false, zoomComp: null, vista: 'inspeccion', sel: null, t: 0, pitch: 0, roll: 0, sacudida: 0};
+  const ui = {encendido: false, pausa: true, xray: 0, xrayMeta: 0, etiquetas: false, mando: false, panelColapsado: false, zoomComp: null, vista: 'inspeccion', sel: null, t: 0, pitch: 0, roll: 0, sacudida: 0};
   let rafId = null;
   const anim = {
     ang: {izq: 0, der: 0},
@@ -1197,7 +1197,8 @@ function iniciar({demo, renderer, scene, camera, controls, sol, pose, resize}) {
   new ResizeObserver(medirTira).observe(tira);
   resize();
   irA('inspeccion', true);
-  ponEtiquetas(true); // la inspección es lo principal: etiquetas 3D encendidas en todos los tamaños
+  ponEtiquetas(false); // etiquetas 3D apagadas por defecto: se encienden en Herramientas ▾ › Etiquetas 3D
+  ponPanelColapsado(true); // panel Sensores cerrado por defecto: se abre con «Sensores ⟩» o «📊 Ver consola»
   ponMando(false); // D-Pad oculto por defecto hasta pulsar Controles
   conectarEstado();
   thPrev = est.th;
