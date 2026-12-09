@@ -34,6 +34,7 @@ Es la fusión de los tres prototipos en un solo firmware:
   desde una cola en `loop()`: primero frena, después avisa.
 - Pruebas de la lógica en el PC (SIL): [`pruebas_pc/`](pruebas_pc/) (10 escenarios T1–T10). También corren en GitHub Actions antes de cada despliegue.
 - **No usa `delay()`**: todo el tiempo se maneja con `millis()`.
+- Pruebas de banco por pieza, sin motores (ESP32/MQTT, TCRT, ultrasónicos, batería, L298N, MPU-6050): [`pruebas_banco/`](pruebas_banco/).
 
 ## Librerías que hay que instalar
 
